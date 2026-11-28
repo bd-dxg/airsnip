@@ -1,14 +1,15 @@
-name: issue 自动打标签
+name: issue 自动归类
 
 # Issue 模板（.github/ISSUE_TEMPLATE/*.yml）只在网页表单里渲染，
-# 用 gh issue create / API 建的 issue 不带 type、不带标签、正文也没有模板结构。
-# 这里做两件兜底的事：
-#   1. 按标题 emoji 前缀（正文措辞兜底）补「缺陷 / 需求」标签；
+# 用 gh issue create / API 建的 issue 既没有 type、也不带标签、正文更没有模板结构。
+# 这里兜底两件事：
+#   1. 按标题 emoji 前缀（正文措辞兜底）设置 issue type：缺陷 / 功能建议；
 #   2. 正文缺版本号 / 复现步骤 / 实际与期望时，评论一条引导并打「待确认需求」，
 #      让 move-to-waiting 与 stale 这两条既有流程能接手。
 #
-# 打标签用 PROJECT_TOKEN 而不用 GITHUB_TOKEN：GITHUB_TOKEN 产生的事件不会再触发
-# 其它 workflow，那样 move-to-waiting（on: issues: labeled）就收不到「待确认需求」。
+# 打 type 与标签都用 PROJECT_TOKEN 而不用 GITHUB_TOKEN：GITHUB_TOKEN 产生的事件
+# 不会再触发其它 workflow，那样 move-to-waiting（on: issues: labeled）就收不到
+# 「待确认需求」。PROJECT_TOKEN 需要具备 Issues 读写权限。
 
 on:
   issues:
@@ -18,54 +19,57 @@ permissions:
   issues: write
 
 jobs:
-  type-label:
+  issue-type:
     runs-on: ubuntu-latest
     steps:
-      - name: 按标题 emoji / 正文措辞判定类型
+      - name: 按标题 emoji / 正文措辞设置 type
         env:
           GH_TOKEN: ${{ secrets.PROJECT_TOKEN || secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           NUM: ${{ github.event.issue.number }}
+          NODE_ID: ${{ github.event.issue.node_id }}
           TITLE: ${{ github.event.issue.title }}
           BODY: ${{ github.event.issue.body }}
-          LABELS: ${{ join(github.event.issue.labels.*.name, ',') }}
         run: |
           set -uo pipefail
 
-          label=""
+          current=$(gh api "repos/$REPO/issues/$NUM" --jq '.type.name // ""')
+          if [ -n "$current" ]; then
+            echo "已是「$current」，不改"
+            exit 0
+          fi
+
+          type_name=""
           case "$TITLE" in
-            🐛*|🐞*|🚑*) label="缺陷" ;;
-            ✨*|💡*|🎉*|🙏*) label="需求" ;;
+            🐛*|🐞*|🚑*) type_name="缺陷" ;;
+            ✨*|💡*|🎉*|🙏*) type_name="功能建议" ;;
           esac
 
-          if [ -z "$label" ]; then
+          if [ -z "$type_name" ]; then
             if printf '%s' "$BODY" | grep -Eq '复现步骤|实际行为|崩溃|闪退|报错|异常'; then
-              label="缺陷"
+              type_name="缺陷"
             elif printf '%s' "$BODY" | grep -Eq '使用场景|期望功能|能不能|希望增加|建议增加|新功能'; then
-              label="需求"
+              type_name="功能建议"
             fi
           fi
 
-          if [ -z "$label" ]; then
+          if [ -z "$type_name" ]; then
             echo "判定不出类型，保持原样"
             exit 0
           fi
 
-          case ",$LABELS," in
-            *",$label,"*)
-              echo "已有标签「$label」，不重复添加"
-              exit 0
-              ;;
-          esac
+          type_id=$(gh api "repos/$REPO/issue-types" \
+            --jq ".[] | select(.name == \"$type_name\") | .node_id" | head -1)
+          if [ -z "$type_id" ]; then
+            echo "仓库里没有名为「$type_name」的 issue type"
+            exit 1
+          fi
 
-          # 首次运行时自动建标签；已存在会报错，忽略即可
-          gh label create 缺陷 --repo "$REPO" --color D73A4A \
-            --description "不符合预期的行为（崩溃、显示异常、结果不对等）" 2>/dev/null || true
-          gh label create 需求 --repo "$REPO" --color 1D76DB \
-            --description "新功能或改进建议" 2>/dev/null || true
-
-          gh issue edit "$NUM" --repo "$REPO" --add-label "$label"
-          echo "已添加标签「$label」"
+          gh api graphql \
+            -f query='mutation($issueId:ID!,$issueTypeId:ID!){updateIssueIssueType(input:{issueId:$issueId,issueTypeId:$issueTypeId}){issue{number issueType{name}}}}' \
+            -f issueId="$NODE_ID" \
+            -f issueTypeId="$type_id" \
+            --jq '.data.updateIssueIssueType.issue.issueType.name'
 
   need-info:
     runs-on: ubuntu-latest
