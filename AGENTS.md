@@ -173,26 +173,16 @@
 
 ## 开发流程（AI 驱动约定）
 
-1. **禁止在主分支（main）直接开发**：任何功能、修复、优化都必须新建分支（命名建议 `feat/*`、`fix/*`、`docs/*`），完成后以 Pull Request 提交、经审查后合并回 main。main 只接受 PR 合并，不允许本地直接 push。
-2. **先验证，后提交**：完成实现后先自行编译/测试，然后把改动交给用户手动验证（运行、体验、确认交互）。**未得到用户明确确认前，禁止执行 `git commit`、`git push`、创建 PR 或合并**。只有用户说“验证通过 / 可以提交”后才走提交与 PR 流程。
-3. 按里程碑推进（PRD §7：M0 → M5，二期另行），每次只实现当前里程碑需求，不做投机性代码。
-4. 实现功能前先同步文档：不可逆/高杠杆决策记入 `docs/adr/NNNN-*.md`；需求变更落在 PRD 对应编号。
-5. 每个源文件保留头部 `SPDX-License-Identifier: GPL-3.0-only`。
-6. 引入新依赖前确认许可证与 GPL-3.0-only 兼容，并说明用途。
-7. `windows` crate 按需开启 features，不一次性全量开启。
-8. **合并用 squash，且提交标题自带 PR 号**（与历史一致：`…（ADR 0044） (#199)`）：
+1. 按里程碑推进（PRD §7：M0 → M5，二期另行），每次只实现当前里程碑需求，不做投机性代码。
+2. 实现功能前先同步文档：不可逆/高杠杆决策记入 `docs/adr/NNNN-*.md`；需求变更落在 PRD 对应编号。
+3. 每个源文件保留头部 `SPDX-License-Identifier: GPL-3.0-only`。
+4. 引入新依赖前确认许可证与 GPL-3.0-only 兼容，并说明用途。
+5. `windows` crate 按需开启 features，不一次性全量开启。
+6. **合并用 squash，且提交标题自带 PR 号**（与历史一致：`…（ADR 0044） (#199)`）：
    ```powershell
    gh pr merge <n> --squash --delete-branch --subject "<同 PR 标题> (#<n>)" --body ""
    ```
    本仓库 squash 消息模板是 `COMMIT_OR_PR_TITLE` + `COMMIT_MESSAGES`，**但传 `--subject` 会整体覆盖模板、`(#N)` 不再自动追加**；`main` 分支保护不开 force push（`allow_force_pushes=false`、`enforce_admins=true`），漏了就改不回来，只能将错就错。反之若不传 `--subject`（让模板生效），标题取“分支上唯一 commit 的标题”，而 commit 标题在建 PR 前就固定了、写不进 PR 号，所以推荐前者。
-9. **PR 描述末尾必须写 `Closes #<issue>`**（每个被本 PR 真正解决的 issue 各一行）：
-   ```markdown
-   Closes #220
-   ```
-   GitHub **只在描述或 commit 里出现关闭关键字**时才自动关闭，关键词：`Closes` / `Fixes` / `Resolves` / `关闭` / `fix` + `#编号`（也支持一行多个：`Closes #220, #221`）。
-   只写 `issue #220`、`#220` 或正文里提到编号 **只会生成反向链接，合并不关**，要靠人工 `gh issue close`——本项目已因此漏关好几次（#220 是最近一次）。
-   **自查**：建完 PR 立即 `gh pr view <n> --json body` 确认关键词存在；合并后用 `gh issue view <n> --json state` 核对，未关闭则补 `gh issue close <n> --reason completed`。
-   部分交付不写关闭关键字，在描述里写「本批完成 X，Y 另开 issue」即可。
 
 ## 代码约定
 
