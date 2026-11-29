@@ -568,6 +568,78 @@ mod tests {
         }
     }
 
+    /// issue #222：字号格的数字必须够大、看得清，且放大后不能溢出格子。
+    /// 13px 下两位数只剩 1px 竖笔 + 大量抗锯齿灰阶（“32” 是一堆碎片，用户当成乱码），
+    /// 所以字号格单独用 `FONT_SIZE_LABEL_BASE`。
+    #[test]
+    fn font_size_cell_is_legible() {
+        // 1) 字号格必须比整行大（防有人改回统一字号）
+        assert!(
+            super::label::FONT_SIZE_LABEL_BASE >= super::label::LABEL_SIZE_BASE + 2.0,
+            "字号格应比整行大两档左右，实际 {}",
+            super::label::FONT_SIZE_LABEL_BASE
+        );
+        let ui = base();
+        let bar = layout(sel(10, 10, 600, 300), 800, 400, &all(), true, ui);
+        let cell = bar
+            .hits
+            .iter()
+            .find(|(_, a)| *a == Action::FontSize)
+            .map(|(r, _)| *r)
+            .expect("应有字号格");
+        let palette = crate::theme::palette(crate::theme::Theme::Dark);
+        // 2) 两位与三位数都不能溢出格子（放大后最宽的是 126）
+        for size in [20.0f32, 32.0, 126.0] {
+            let state = State {
+                tool: Some(Tool::Text),
+                color: 0,
+                colors: crate::editor::DEFAULT_COLORS,
+                gradient: crate::editor::Gradient::seed(crate::editor::DEFAULT_COLORS[0]),
+                gradient_enabled: false,
+                filled: false,
+                fill_enabled: false,
+                line_style: crate::editor::LineStyle::Solid,
+                line_enabled: false,
+                line_open: false,
+                can_undo: false,
+                can_redo: false,
+                font_family: std::sync::Arc::from("Microsoft YaHei UI"),
+                bold: false,
+                italic: false,
+                font_size: size,
+                font_open: false,
+                hover: None,
+                badge_mark: crate::editor::BadgeMark::Num,
+                badge_open: false,
+            };
+            let mut pm = Pixmap::new(800, 400).unwrap();
+            pm.fill(tiny_skia::Color::from_rgba8(0, 0, 0, 255));
+            draw(&mut pm, &bar, &state, &palette);
+            let bg = palette.bg;
+            let (mut ink, mut x0, mut x1) = (0usize, i32::MAX, i32::MIN);
+            for y in cell.y..cell.y + cell.h {
+                for x in cell.x..cell.x + cell.w {
+                    let px = pm.pixel(x as u32, y as u32).expect("像素");
+                    let d = (px.red() as i32 - bg[0] as i32).abs()
+                        + (px.green() as i32 - bg[1] as i32).abs()
+                        + (px.blue() as i32 - bg[2] as i32).abs();
+                    if d > 120 {
+                        ink += 1;
+                        x0 = x0.min(x);
+                        x1 = x1.max(x);
+                    }
+                }
+            }
+            assert!(ink >= 40, "字号 {size} 几乎没画出字：ink={ink}");
+            assert!(
+                x1 - x0 + 1 <= cell.w,
+                "字号 {size} 溢出格子：{} > {}",
+                x1 - x0 + 1,
+                cell.w
+            );
+        }
+    }
+
     /// 人工核对用：`cargo test toolbar_visual_dump -- --ignored --nocapture` 落一张工具栏 PNG，
     /// 确认渐变色块是彩色色带（不是灰的），且三个色块都在。
     #[test]

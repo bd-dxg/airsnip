@@ -14,7 +14,7 @@ use crate::render::icon::{self, Icon};
 use crate::render::text::FontSpec;
 use crate::theme::Palette;
 
-use super::label::{LABEL_SIZE_BASE, centered_text, divider, fit_name, left_text};
+use super::label::{FONT_SIZE_LABEL_BASE, LABEL_SIZE_BASE, centered_text, divider, fit_name, left_text};
 
 /// 选中色块光晕的层数（由内向外每层扩 1 个基准像素）。
 const GLOW_LAYERS: usize = 7;
@@ -187,8 +187,9 @@ pub fn render(pixmap: &mut Pixmap, bar: &Toolbar, state: &State, p: &Palette) {
             Action::ToggleItalic => toggle_icon(pixmap, Icon::Italic, *r, state.italic, p, ui),
             Action::FontSmaller => draw_icon(pixmap, Icon::Minus, *r, p.icon),
             Action::FontLarger => draw_icon(pixmap, Icon::Plus, *r, p.icon),
+            // EDT-4 / issue #222：字号数值单独用大两档的字号（理由见 `FONT_SIZE_LABEL_BASE`）
             Action::FontSize => {
-                let spec = FontSpec::new(ui.f(LABEL_SIZE_BASE));
+                let spec = FontSpec::new(ui.f(FONT_SIZE_LABEL_BASE));
                 let text = format!("{}", state.font_size.round() as i32);
                 centered_text(pixmap, *r, &text, &spec, p.text);
             }

@@ -16,10 +16,19 @@ impl super::Overlay {
         let (x, y) = (sx - self.capture.origin_x, sy - self.capture.origin_y);
         let step = if ctrl { 3.0 } else { 1.0 } * if delta > 0 { 1.0 } else { -1.0 };
         // 文本输入中：滚轮调整输入字号（EDT-4）
-        if let Some(edit) = self.text_edit.as_mut() {
-            edit.font_size = (edit.font_size + step).clamp(10.0, 96.0);
-            self.font_size = edit.font_size;
+        if self.text_edit.is_some() {
+            let changed = {
+                let edit = self.text_edit.as_mut().expect("已判定为 Some");
+                let before = edit.font_size;
+                edit.font_size = (edit.font_size + step).clamp(10.0, 96.0);
+                self.font_size = edit.font_size;
+                edit.font_size != before
+            };
             self.repaint_text_edit();
+            // 工具栏第二行显示的是输入态字号（`font_state`）：只重绘输入框不会刷新数字（issue #222）
+            if changed {
+                self.repaint_toolbar_chrome();
+            }
             return;
         }
         if let Some(i) = self.hit_object(x, y) {

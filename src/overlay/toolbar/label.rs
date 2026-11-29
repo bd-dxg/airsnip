@@ -11,8 +11,15 @@ use crate::theme::Palette;
 
 use crate::overlay::shape::paint_of as paint;
 
-/// 工具栏文字尺寸基准值（字体名 / B / I / 字号），经 `Ui` 缩放。
+/// 工具栏文字尺寸基准值（字体名 / B / I），经 `Ui` 缩放。
 pub(super) const LABEL_SIZE_BASE: f32 = 13.0;
+
+/// 字号数值格的字号基准值（EDT-4 / issue #222）：**比整行大两档**。
+/// 13px 下两位数只剩 1px 竖笔 + 大量抗锯齿灰阶（“32” 看起来就是一堆碎片，
+/// 用户会当成乱码），而字体名等长文本在 13px 下仍能读，所以不能整行放大：
+/// 字体名格只有 132px，`Microsoft YaHei UI` 到 15px 就会被截成省略号。
+/// 15px 下笔画稳定在两像素，`126` 这种三位数也才 26.4px，仍塞得进 34px 的格子。
+pub(super) const FONT_SIZE_LABEL_BASE: f32 = 15.0;
 
 /// 竖分隔线。
 pub(super) fn divider(pixmap: &mut Pixmap, x: i32, y: i32, h: i32, p: &Palette) {

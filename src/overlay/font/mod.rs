@@ -157,6 +157,10 @@ impl super::Overlay {
             if changed {
                 self.sync_defaults(&change);
                 self.repaint_text_edit();
+                // 输入态下工具栏第二行读的是 `text_edit` 的字号（`font_state` 第一优先级），
+                // 而 `repaint_text_edit` 的脏区只有「选区 ∪ 输入框」——
+                // 不补这一下，字已经缩放但格子里的数字不动（issue #222）。
+                self.repaint_toolbar_chrome();
             }
             return;
         }
