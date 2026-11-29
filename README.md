@@ -42,9 +42,17 @@
 <td width="230" align="center"><img src="https://img.shields.io/badge/%E5%A2%A8%E6%9E%90AI%E5%85%AC%E7%9B%8A%E7%AB%99-%C2%A5125-e85d04?style=for-the-badge" alt="墨析AI公益站 ¥125"></td>
 <td>感谢 <b>墨析AI公益站</b> 赞助本项目 <b>¥125</b>——这是 AirSnip 收到的第一笔赞助。</td>
 </tr>
+<tr>
+<td align="center"><img src="https://img.shields.io/badge/%E5%8C%BF%E5%90%8D-%C2%A54.8-57606a?style=for-the-badge" alt="匿名 ¥4.8"></td>
+<td>感谢一位 <b>匿名</b> 朋友，11 月 15 日微信赞赏 <b>¥4.8</b>。</td>
+</tr>
+<tr>
+<td align="center"><img src="https://img.shields.io/badge/%E5%8C%BF%E5%90%8D-%C2%A518-57606a?style=for-the-badge" alt="匿名 ¥18"></td>
+<td>感谢一位 <b>匿名</b> 朋友，11 月 29 日微信赞赏 <b>¥18</b>。</td>
+</tr>
 </table>
 
-AirSnip 免费、开源、无广告、无内购，也没有商业化计划。开发和维护都在业余时间完成——如果它替你省下过时间，可以扫码请我喝杯咖啡，收到的每一份支持都会记在这里（累计 **¥125**）。
+AirSnip 免费、开源、无广告、无内购，也没有商业化计划。开发和维护都在业余时间完成——如果它替你省下过时间，可以扫码请我喝杯咖啡，收到的每一份支持都会记在这里（累计 **¥147.8**）。
 
 <p align="center"><img src="assets/reward-code.png" alt="微信赞赏码" width="200"></p>
 <p align="center"><sub>微信扫码赞赏 · 金额随意</sub></p>
