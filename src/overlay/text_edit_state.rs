@@ -37,6 +37,8 @@ pub(super) struct TextEdit {
     pub italic: bool,
     /// EDT-12：本次输入是在改序号标记的编号（只收数字字符，提交时写回 `n`）。
     pub number: bool,
+    /// EDT-23：本次输入是在改水印的文字（提交时写回 `WaterContent::Text`，不进输区折行）。
+    pub water: bool,
     /// 全选状态（issue #220）：`Ctrl+A` 置位，任何编辑动作清掉。
     /// 本批只有「全选 / 无」两态，没有任意区间选（见 ADR 0049）。
     pub select_all: bool,
@@ -220,6 +222,7 @@ mod tests {
             bold: false,
             italic: false,
             number: false,
+            water: false,
             select_all: false,
             hint: None,
             wrap: None,

@@ -86,6 +86,8 @@ fn action_label(action: Action) -> Option<O> {
         Action::Tool(Tool::Line) => Some(O::TipToolLine),
         Action::Tool(Tool::Ellipse) => Some(O::TipToolEllipse),
         Action::Tool(Tool::Freehand) => Some(O::TipToolFreehand),
+        // EDT-23：水印（文字 / 图片、单个 / 平铺、可旋转）
+        Action::Tool(Tool::Watermark) => Some(O::TipToolWatermark),
         // ADR 0036：移动态（指针）——拖选区内空白平移选区，拖对象移动该对象
         Action::Move => Some(O::TipToolMove),
         Action::ToggleFill => Some(O::TipFill),
@@ -97,6 +99,8 @@ fn action_label(action: Action) -> Option<O> {
         Action::Copy => Some(O::TipCopy),
         Action::Save => Some(O::TipSave),
         Action::QuickSave => Some(O::TipQuickSave),
+        // EDT-23：水印第二行的透明度格子（滚轮调，格子里只有百分比）
+        Action::WaterOpacity => Some(O::TipWaterOpacity),
         _ => None,
     }
 }
@@ -261,6 +265,8 @@ impl Overlay {
             Action::Tool(Tool::Line) => self.tool_keys.line,
             Action::Tool(Tool::Ellipse) => self.tool_keys.ellipse,
             Action::Tool(Tool::Freehand) => self.tool_keys.freehand,
+            // EDT-23：水印用字母 W（数字键已用完）
+            Action::Tool(Tool::Watermark) => self.tool_keys.watermark,
             Action::Longshot => self.longshot_key,
             Action::Pin => self.pin_key,
             // 硬编码快捷键：与 `wndproc` 的按键分支保持一致
@@ -343,7 +349,7 @@ mod tests {
             vh,
             &super::super::Shown {
                 vis: &vis,
-                text_row: false,
+                second: super::super::SecondRow::None,
                 show_output: true,
                 show_move: true,
             },

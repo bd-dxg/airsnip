@@ -24,7 +24,7 @@ pub enum ToolbarGroup {
     File,
 }
 
-const TOOL_SLOTS: [ToolbarSlot; 11] = [
+const TOOL_SLOTS: [ToolbarSlot; 12] = [
     // ADR 0036：指针（移动选区）排首位，框选完成后的缺省态
     ToolbarSlot::Move,
     ToolbarSlot::Tool(Tool::Rect),
@@ -37,6 +37,8 @@ const TOOL_SLOTS: [ToolbarSlot; 11] = [
     ToolbarSlot::Tool(Tool::Line),
     ToolbarSlot::Tool(Tool::Ellipse),
     ToolbarSlot::Tool(Tool::Freehand),
+    // EDT-23：水印（文字 / 图片、单个 / 平铺、可旋转）
+    ToolbarSlot::Tool(Tool::Watermark),
 ];
 const COLOR_SLOTS: [ToolbarSlot; SWATCH_COUNT] = [
     ToolbarSlot::Color(0),
@@ -137,6 +139,7 @@ impl ToolbarSlot {
             ToolbarSlot::Tool(Tool::Line) => "tool.line",
             ToolbarSlot::Tool(Tool::Ellipse) => "tool.ellipse",
             ToolbarSlot::Tool(Tool::Freehand) => "tool.freehand",
+            ToolbarSlot::Tool(Tool::Watermark) => "tool.watermark",
             ToolbarSlot::Color(0) => "color.1",
             ToolbarSlot::Color(1) => "color.2",
             ToolbarSlot::Color(2) => "color.3",
@@ -182,6 +185,7 @@ impl ToolbarSlot {
             ToolbarSlot::Tool(Tool::Line) => K::ToolLine,
             ToolbarSlot::Tool(Tool::Ellipse) => K::ToolEllipse,
             ToolbarSlot::Tool(Tool::Freehand) => K::ToolFreehand,
+            ToolbarSlot::Tool(Tool::Watermark) => K::ToolWatermark,
             ToolbarSlot::Color(0) => K::SlotColor1,
             ToolbarSlot::Color(1) => K::SlotColor2,
             // EDT-19：第 3 格是渐变色块（2 个纯色 + 1 个渐变）

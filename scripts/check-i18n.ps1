@@ -42,7 +42,12 @@ $MIGRATED = @(
     'src\pin\edit.rs',
     'src\pin\clipboard.rs',
     'src\longshot\',
-    'src\i18n\'
+    'src\i18n\',
+    'src\render\watermark.rs',
+    'src\render\image_asset.rs',
+    'src\editor\water.rs',
+    'src\overlay\water.rs',
+    'src\overlay\water_edit.rs'
 )
 
 # 永久不迁的路径（日志 / 排障报告 / 内部错误串，见 ADR 0047）」。

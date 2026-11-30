@@ -15,6 +15,7 @@ pub(in crate::i18n) fn overlay(k: crate::i18n::OverlayKey) -> &'static str {
         TipToolLine => "Line tool",
         TipToolEllipse => "Ellipse tool",
         TipToolFreehand => "Freehand",
+        TipToolWatermark => "Watermark",
 
         TipBadgeMenu => "Badge style",
         TipFill => "Fill",
@@ -26,6 +27,7 @@ pub(in crate::i18n) fn overlay(k: crate::i18n::OverlayKey) -> &'static str {
         TipCopy => "Copy",
         TipSave => "Save as\u{2026}",
         TipQuickSave => "Quick save",
+        TipWaterOpacity => "Opacity · scroll to adjust",
         TipColorSwatch => "#{hex} \u{b7} double-click to change",
         TipGradientSwatch => "#{from} \u{2192} #{to} \u{b7} double-click to switch",
         TipRadius => "Corner radius \u{b7} drag to adjust",
@@ -40,6 +42,12 @@ pub(in crate::i18n) fn overlay(k: crate::i18n::OverlayKey) -> &'static str {
         TextCopyFailed => "Copy failed, please retry",
         TextPasteEmpty => "No text in clipboard",
         TextPasteTruncated => "Pasted (truncated to {n} chars)",
+
+        WaterText => "Text",
+        WaterImage => "Image",
+        WaterSingle => "Single",
+        WaterTile => "Tile",
+        WaterPickImage => "Pick",
 
         OutputPinAllocFailed => "Not enough memory to pin. Close some pins and retry.",
         OutputPinLockFailed => "Could not lock the pin image.",

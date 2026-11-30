@@ -20,7 +20,9 @@ pub(in crate::overlay) fn has_stroke(kind: &Kind) -> bool {
     match kind {
         Kind::Rect { filled, .. } | Kind::Ellipse { filled, .. } => !*filled,
         Kind::Arrow { .. } | Kind::Line { .. } | Kind::Freehand { .. } | Kind::Number { .. } => true,
-        Kind::Text { .. } | Kind::Highlight { .. } | Kind::Blur { .. } | Kind::Glow { .. } => false,
+        Kind::Text { .. } | Kind::Highlight { .. } | Kind::Blur { .. } | Kind::Glow { .. } | Kind::Watermark { .. } => {
+            false
+        }
     }
 }
 
@@ -81,7 +83,8 @@ pub(in crate::overlay) fn line_enabled_for(
             crate::editor::Tool::Text
             | crate::editor::Tool::Highlight
             | crate::editor::Tool::Blur
-            | crate::editor::Tool::Glow,
+            | crate::editor::Tool::Glow
+            | crate::editor::Tool::Watermark,
         )
         | None => false,
     }

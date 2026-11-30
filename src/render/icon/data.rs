@@ -39,6 +39,8 @@ icon_table! {
     Line => "toolbar/line.svg",
     Ellipse => "toolbar/ellipse.svg",
     Freehand => "toolbar/freehand.svg",
+    // EDT-23：水印（矩形框 + 内部块，与其它工具同一套线框风格）
+    Watermark => "toolbar/watermark.svg",
     Fill => "toolbar/fill.svg",
     Undo => "toolbar/undo.svg",
     Redo => "toolbar/redo.svg",

@@ -52,6 +52,11 @@ impl Kind {
                     *p = Point::new(p.x + dx, p.y + dy);
                 }
             }
+            // EDT-23 水印：本地对角点平移（角度不变，框中心自然跟着走）
+            Kind::Watermark { a, b, .. } => {
+                *a = Point::new(a.x + dx, a.y + dy);
+                *b = Point::new(b.x + dx, b.y + dy);
+            }
         }
     }
 
@@ -159,6 +164,13 @@ impl Kind {
                 for p in std::sync::Arc::make_mut(pts) {
                     *p = map(*p);
                 }
+            }
+            // EDT-23 水印：只映射本地对角点，角度不变。
+            // 调用方（`objedit::drag`）传入的是**本地坐标系**的 from/to，
+            // 否则旋转后的框拖手柄会沿屏幕轴拉伸（ADR 0051）。
+            Kind::Watermark { a, b, .. } => {
+                *a = map(*a);
+                *b = map(*b);
             }
         }
     }

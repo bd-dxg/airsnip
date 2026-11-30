@@ -15,6 +15,7 @@ pub(in crate::i18n) fn overlay(k: crate::i18n::OverlayKey) -> &'static str {
         TipToolLine => "直线工具",
         TipToolEllipse => "椭圆工具",
         TipToolFreehand => "手绘",
+        TipToolWatermark => "水印",
 
         TipBadgeMenu => "徽标形态",
         TipFill => "填充",
@@ -26,6 +27,7 @@ pub(in crate::i18n) fn overlay(k: crate::i18n::OverlayKey) -> &'static str {
         TipCopy => "复制",
         TipSave => "保存（另存为）",
         TipQuickSave => "快速保存",
+        TipWaterOpacity => "透明度 · 滚轮调节",
         TipColorSwatch => "#{hex} · 双击改色",
         TipGradientSwatch => "#{from} → #{to} · 双击换一套",
         TipRadius => "圆角 · 拖动调节",
@@ -40,6 +42,12 @@ pub(in crate::i18n) fn overlay(k: crate::i18n::OverlayKey) -> &'static str {
         TextCopyFailed => "复制失败，请重试",
         TextPasteEmpty => "剪贴板里没有文字",
         TextPasteTruncated => "已粘贴（截断至 {n} 字）",
+
+        WaterText => "文字",
+        WaterImage => "图片",
+        WaterSingle => "单个",
+        WaterTile => "平铺",
+        WaterPickImage => "换图",
 
         OutputPinAllocFailed => "贴图内存分配失败，请关闭部分贴图后重试。",
         OutputPinLockFailed => "贴图内存锁失败。",

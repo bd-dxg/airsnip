@@ -39,10 +39,10 @@ pub fn render(pixmap: &mut Pixmap, bar: &Toolbar, state: &State, p: &Palette) {
             p,
         );
     }
-    // 第二行分隔线（EDT-4）：字体按钮之后、斜体重之后
+    // 第二行分隔线（EDT-4 文本行 / EDT-23 水印行）：按当前行型的锚点找位置
     if let Some(second) = bar.second {
-        for action in [Action::ToggleBold, Action::FontSmaller] {
-            if let Some((r, _)) = bar.hits.iter().find(|(_, a)| *a == action) {
+        for action in super::draw_water::divider_actions(state.second) {
+            if let Some((r, _)) = bar.hits.iter().find(|(_, a)| a == action) {
                 divider(
                     pixmap,
                     r.x - gap / 2 - 1,
@@ -94,7 +94,7 @@ pub fn render(pixmap: &mut Pixmap, bar: &Toolbar, state: &State, p: &Palette) {
                 } else {
                     p.icon_dim
                 };
-                draw_icon(pixmap, tool_icon(tool), *r, color);
+                draw_icon(pixmap, super::tool_icon(tool), *r, color);
             }
             // ADR 0036：移动（指针）按钮：移动态高亮，绘制态置灰
             Action::Move => {
@@ -192,6 +192,10 @@ pub fn render(pixmap: &mut Pixmap, bar: &Toolbar, state: &State, p: &Palette) {
                 let text = format!("{}", state.font_size.round() as i32);
                 centered_text(pixmap, *r, &text, &spec, p.text);
             }
+            // EDT-23 水印第二行：分段按钮 + 透明度数值（见 `draw_water`）
+            Action::WaterKind(_) | Action::WaterTile(_) | Action::WaterPickImage | Action::WaterOpacity => {
+                super::draw_water::action(pixmap, *r, *action, state, p, ui);
+            }
         }
     }
 }
@@ -250,22 +254,6 @@ fn draw_glow(pixmap: &mut Pixmap, swatch: SelRect, radius: f32, color: [u8; 4], 
             [color[0], color[1], color[2], GLOW_ALPHAS[k]],
             None,
         );
-    }
-}
-
-/// 工具 → 图标。
-fn tool_icon(tool: Tool) -> Icon {
-    match tool {
-        Tool::Rect => Icon::Rect,
-        Tool::Arrow => Icon::Arrow,
-        Tool::Text => Icon::Text,
-        Tool::Highlight => Icon::Highlight,
-        Tool::Blur => Icon::Blur,
-        Tool::Glow => Icon::Glow,
-        Tool::Number => Icon::Number,
-        Tool::Line => Icon::Line,
-        Tool::Ellipse => Icon::Ellipse,
-        Tool::Freehand => Icon::Freehand,
     }
 }
 

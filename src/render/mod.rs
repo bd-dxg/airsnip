@@ -18,6 +18,7 @@ mod blur;
 pub mod fonts;
 mod gradient_stroke;
 pub mod icon;
+pub mod image_asset;
 pub(crate) mod mask;
 mod paint;
 pub(crate) use paint::{box_span, paint_of, solid_paint};
@@ -25,6 +26,7 @@ mod region;
 mod stroke;
 pub mod text;
 mod text_bitmap;
+mod watermark;
 
 /// 像素区域（x0, y0, x1, y1 半开区间，物理像素）。
 pub type Clip = (i32, i32, i32, i32);
@@ -86,6 +88,8 @@ pub fn draw_object_with(pixmap: &mut Pixmap, obj: &Object, transform: Transform)
         Kind::Ellipse { a, b, filled } => stroke::draw_ellipse(pixmap, *a, *b, *filled, &obj.style, transform),
         // EDT-15 手绘：中点细分 + 二次贝塞尔平滑描边
         Kind::Freehand { pts } => stroke::draw_freehand(pixmap, pts.as_slice(), &obj.style, transform),
+        // EDT-23 水印：文字 / 图片、单个 / 45° 平铺、旋转与透明度（见 watermark）
+        Kind::Watermark { .. } => watermark::draw(pixmap, obj, transform),
     }
 }
 

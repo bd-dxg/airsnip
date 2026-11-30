@@ -45,6 +45,8 @@ mod toast;
 pub(crate) mod toolbar;
 pub(crate) mod ui;
 mod uia;
+mod water;
+mod water_edit;
 mod wheel;
 mod wndproc;
 
@@ -124,6 +126,8 @@ pub struct Overlay {
     cancel_hint: Option<cancel_hint::CancelHint>,
     /// 贴图键（覆盖层内按下贴选区，默认 F3；设置面板可改，ADR 0019）。
     pin_key: u32,
+    /// 水印运行时状态（EDT-23 / ADR 0051）：类型 / 文字 / 图片路径 / 透明度 / 平铺。
+    water: water::WaterState,
     /// 保存偏好（OUT-2）：文件名模板、上次格式与上次目录。
     save: crate::settings::SavePrefs,
     /// 当前色块下标（0..SWATCH_COUNT，EDT-7）：`SOLID_COUNT` 及以上是渐变色块（EDT-19）。

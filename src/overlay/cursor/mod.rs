@@ -7,6 +7,7 @@
 
 mod paint;
 mod radius;
+mod rotate;
 
 use paint::cross_cursor;
 
@@ -41,6 +42,8 @@ pub(super) enum Shape {
     NESW,
     /// 圆角控制柄（EDT-1）：自绘圆弧光标，Win32 没有内置对应形状。
     Radius,
+    /// 旋转手柄（EDT-23）：自绘弯曲双头箭头光标；给四向移动光标会让人以为是在平移。
+    Rotate,
 }
 
 impl Shape {
@@ -55,6 +58,7 @@ impl Shape {
             Shape::NWSE => load(IDC_SIZENWSE),
             Shape::NESW => load(IDC_SIZENESW),
             Shape::Radius => radius::radius_cursor(ui),
+            Shape::Rotate => rotate::rotate_cursor(ui),
         }
     }
 }
@@ -93,6 +97,8 @@ fn obj_shape(h: ObjHandle) -> Shape {
             Shape::Move
         }
         ObjHandle::Radius => Shape::Radius,
+        // EDT-23：旋转手柄给专门的旋转光标（与画布上的手柄图形同源）
+        ObjHandle::Rotate => Shape::Rotate,
     }
 }
 
@@ -185,6 +191,7 @@ mod tests {
             (ObjHandle::LineFrom, Shape::Move),
             (ObjHandle::LineTo, Shape::Move),
             (ObjHandle::Radius, Shape::Radius),
+            (ObjHandle::Rotate, Shape::Rotate),
         ] {
             assert_eq!(obj_shape(h), s, "对象手柄 {h:?} 光标映射错误");
         }

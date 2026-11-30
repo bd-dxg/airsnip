@@ -3,6 +3,7 @@
 //! 底图复位 → 标注对象 → 选中箭头的控制柄 → 选区装饰 → 工具栏，一次 `repaint` 完成并上屏。
 //! 选区边框、手柄与聚光恢复的绘制见 `draw`。
 
+mod dirty;
 mod draw;
 mod overlays;
 
@@ -17,8 +18,6 @@ use draw::{draw_handles, draw_rect, restore_glow};
 
 /// 脏区域外扩基准值（覆盖边框、手柄与信息文字）。
 const DIRTY_PAD_BASE: f32 = 60.0;
-/// 对象包围框与控制柄的脏区外扩基准值（手柄画在包围盒之外）。
-const HANDLE_PAD_BASE: f32 = 12.0;
 
 impl super::Overlay {
     /// 选区脏区外扩量（手柄、边框与信息文字都画在选区之外）。
@@ -31,7 +30,7 @@ impl super::Overlay {
     pub(super) fn toolbar_shown(&self) -> toolbar::Shown<'_> {
         toolbar::Shown {
             vis: &self.visibility,
-            text_row: self.text_row_visible(),
+            second: self.second_row(),
             show_output: !self.locked_selection,
             show_move: !self.locked_selection,
         }
@@ -247,65 +246,6 @@ impl super::Overlay {
         self.draw_floaters(region);
         Some(region)
     }
-
-    /// 二次确认提示整条画进 `display`，脏区若只切过它一部分，未呈现的像素会在后续上屏时被重复合成；
-    /// 故与提示相交时把脏区扩到整条提示矩形（OUT-3 / issue #120）。
-    fn expand_for_hint(&self, r: SelRect) -> SelRect {
-        let mut r = match &self.cancel_hint {
-            Some(h) if intersect_rect(h.rect, r).is_some() => union_rect(Some(r), Some(h.rect)).unwrap_or(r),
-            _ => r,
-        };
-        // 快速保存提示同理（ADR 0041）：只切过一部分会把残余像素留在屏上
-        if let Some(t) = &self.quick.toast
-            && intersect_rect(t.rect, r).is_some()
-        {
-            r = union_rect(Some(r), Some(t.rect)).unwrap_or(r);
-        }
-        r
-    }
-
-    /// 选中对象的手柄画在包围盒之外，脏区需一并覆盖（否则手柄残缺或残留）。
-    fn expand_for_selected(&self, r: SelRect) -> SelRect {
-        let Some(obj) = self.selected_object() else {
-            return r;
-        };
-        if render::intersects(&obj.bounds(), (r.x, r.y, r.x + r.w, r.y + r.h)) {
-            expand_rect(r, self.ui.px(HANDLE_PAD_BASE))
-        } else {
-            r
-        }
-    }
-
-    /// 把脏区扩展到与它相交的所有标注对象的完整包围盒：
-    /// 保证被绘制的对象不会画到 `region` 之外，避免像素图与窗口显示不一致。
-    fn expand_for_objects(&self, r: SelRect) -> SelRect {
-        let mut r = r;
-        loop {
-            let clip = (r.x, r.y, r.x + r.w, r.y + r.h);
-            let mut changed = false;
-            for obj in self.doc.objects().iter().chain(self.draft.iter()) {
-                let bounds = obj.bounds();
-                if render::intersects(&bounds, clip) {
-                    let c = render::bounds_to_clip(&bounds);
-                    let b = SelRect {
-                        x: c.0,
-                        y: c.1,
-                        w: c.2 - c.0,
-                        h: c.3 - c.1,
-                    };
-                    if let Some(u) = union_rect(Some(r), Some(b)) {
-                        if u != r {
-                            r = u;
-                            changed = true;
-                        }
-                    }
-                }
-            }
-            if !changed {
-                return r;
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -313,6 +253,8 @@ mod tests {
     use super::super::geometry::same_rect;
     use super::SelRect;
 
+    /// EDT-23：水印旋转手柄站在框外 20px 以上，比通用手柄外扩量(12px)远——
+    /// 脏区只外扩 12 的话手柄画得出来但上不了屏。判定在 `selection::dirty`。
     #[test]
     fn selection_dirty_covers_old_and_new() {
         // 简单回归：set_selection 依赖 same_rect 判断无变化

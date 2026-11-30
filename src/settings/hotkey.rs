@@ -104,6 +104,8 @@ pub struct ToolKeys {
     pub freehand: ToolKey,
     /// ADR 0036 移动选区（框选完成后的缺省态）：按下即回指针模式。
     pub move_key: ToolKey,
+    /// EDT-23 水印：数字键 1-0 已被用到，用字母 W（与其他工具键一样可改、参与冲突检测）。
+    pub watermark: ToolKey,
 }
 
 /// 修饰键位掩码（与 `HotkeyConfig` 的 `*_modifiers` 一致）。
@@ -192,6 +194,7 @@ impl Default for ToolKeys {
             ellipse: 0x39,   // 9
             freehand: 0x30,  // 0
             move_key: 0x56,  // V
+            watermark: 0x57, // W
         }
     }
 }

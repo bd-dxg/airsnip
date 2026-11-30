@@ -5,6 +5,7 @@
 pub(crate) mod badgemenu;
 pub(crate) mod colorpanel;
 mod draw;
+mod draw_water;
 pub(crate) mod fontlist;
 mod label;
 mod layout;
@@ -44,6 +45,22 @@ const SEP_BASE: f32 = 9.0;
 const PAD_BASE: f32 = 5.0;
 /// 序号格子右下角下拉三角的边长（EDT-20）：格子不因此加宽。
 const BADGE_CORNER_BASE: f32 = 9.0;
+/// 水印第二行文字按钮宽度（文字 / 图片 / 单个 / 平铺 / 换图）。
+/// 38 基准像素：英文「Image」「Single」与日文「タイル」都放得下（量宽上限见 ADR 0051）。
+const WATER_BTN_W_BASE: f32 = 38.0;
+
+/// 第二行内容（EDT-4 文本行 / EDT-23 水印行）。
+/// 两行不同时存在：水印工具选中时第二行给水印控件，文本工具时给字体控件。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum SecondRow {
+    /// 不出第二行。
+    #[default]
+    None,
+    /// 文本行：字体族 / 粗体 / 斜体 / 字号（EDT-4）。
+    Text,
+    /// 水印行：文字 / 图片、单个 / 平铺、透明度、换图（EDT-23）。
+    Water,
+}
 
 /// 工具栏当前状态（决定高亮与可用性）。
 #[derive(Clone, PartialEq)]
@@ -82,6 +99,14 @@ pub struct State {
     pub badge_mark: crate::editor::BadgeMark,
     /// 徽标形态下拉是否展开。
     pub badge_open: bool,
+    /// 第二行显示什么（EDT-4 文本行 / EDT-23 水印行）。
+    pub second: SecondRow,
+    /// 水印当前类型（第二行高亮）。
+    pub water_kind: crate::editor::WaterKind,
+    /// 水印是否平铺（第二行高亮）。
+    pub water_tile: bool,
+    /// 水印透明度（第二行数值）。
+    pub water_alpha: f32,
 }
 
 /// 工具栏动作。
@@ -124,6 +149,14 @@ pub enum Action {
     FontLarger,
     /// EDT-4：字号数值格（仅展示，不响应点击）。
     FontSize,
+    /// EDT-23：第二行切换水印内容类型（文字 / 图片）。
+    WaterKind(crate::editor::WaterKind),
+    /// EDT-23：第二行切换单个 / 平铺。
+    WaterTile(bool),
+    /// EDT-23：第二行「换图…」（选中水印对象时同时给它换图）。
+    WaterPickImage,
+    /// EDT-23：水印透明度数值格（仅展示，靠选中时滚轮调）。
+    WaterOpacity,
 }
 
 /// 工具栏布局：整体矩形（含第二行）+ 各元素命中区。
@@ -135,6 +168,8 @@ pub struct Toolbar {
     pub first: SelRect,
     /// 第二行矩形（仅文本工具 / 选中文本对象时存在）。
     pub second: Option<SelRect>,
+    /// 第二行内容（EDT-4 文本行 / EDT-23 水印行）：不为 `None` 时 `second` 必有值。
+    pub row2: SecondRow,
     /// 界面缩放：绘制时的圆角、内缩、分隔线与字号按它缩放（CAP-5）。
     pub ui: Ui,
     /// 元素间距（分隔线定位用）。
@@ -174,6 +209,24 @@ pub(crate) fn badge_corner(r: SelRect, ui: Ui) -> SelRect {
 
 pub(crate) use layout::{Shown, layout_ex};
 
+/// 工具 → 图标（`draw` 与工具栏页共用一份映射）。
+pub(super) fn tool_icon(tool: Tool) -> crate::render::icon::Icon {
+    use crate::render::icon::Icon;
+    match tool {
+        Tool::Rect => Icon::Rect,
+        Tool::Arrow => Icon::Arrow,
+        Tool::Text => Icon::Text,
+        Tool::Highlight => Icon::Highlight,
+        Tool::Blur => Icon::Blur,
+        Tool::Glow => Icon::Glow,
+        Tool::Number => Icon::Number,
+        Tool::Line => Icon::Line,
+        Tool::Ellipse => Icon::Ellipse,
+        Tool::Freehand => Icon::Freehand,
+        Tool::Watermark => Icon::Watermark,
+    }
+}
+
 /// 把工具栏绘制到覆盖层像素图（委托给 draw 子模块）。
 pub fn draw(pixmap: &mut Pixmap, bar: &Toolbar, state: &State, palette: &Palette) {
     draw::render(pixmap, bar, state, palette);
@@ -199,7 +252,8 @@ mod tests {
     fn shown<'a>(vis: &'a ToolbarConfig, text_row: bool) -> Shown<'a> {
         Shown {
             vis,
-            text_row,
+            // 测试只区分「有 / 无第二行」：有第二行就按文本行算
+            second: if text_row { SecondRow::Text } else { SecondRow::None },
             show_output: true,
             show_move: true,
         }
@@ -406,28 +460,28 @@ mod tests {
         }
         // 元素顺序与数量（EDT-7 工具栏结构 + ADR 0036 移动按钮 + EDT-4 第二行）
         let actions: Vec<Action> = bar.hits.iter().map(|(_, a)| *a).collect();
-        assert_eq!(actions.len(), 29);
+        assert_eq!(actions.len(), 30);
         // ADR 0036：「移动」排在工具组首位，框选完成后高亮的就是它
         assert_eq!(actions[0], Action::Move);
-        assert_eq!(actions[1..11], Tool::ALL.map(Action::Tool));
+        assert_eq!(actions[1..12], Tool::ALL.map(Action::Tool));
         // 色块：3 个（EDT-19：2 个纯色 + 1 个渐变），前两个可双击改色、第三个双击换套
-        assert_eq!(actions[11..14], [0, 1, 2].map(Action::Color));
-        assert_eq!(actions[14], Action::ToggleFill);
+        assert_eq!(actions[12..15], [0, 1, 2].map(Action::Color));
+        assert_eq!(actions[15], Action::ToggleFill);
         // EDT-18：线型紧跟在填充之后，且占**两个按钮宽**（单格 26px 画虚线只剩一两个周期）
-        assert_eq!(actions[15], Action::LineMenu);
-        let line = &bar.hits[15].0;
+        assert_eq!(actions[16], Action::LineMenu);
+        let line = &bar.hits[16].0;
         assert_eq!(line.w, base().px(BTN_BASE) * 2, "线型格子应占两格宽：{line:?}");
         assert_eq!(line.h, base().px(BTN_BASE), "高度仍与其它按钮一致");
-        assert_eq!(actions[16], Action::Undo);
-        assert_eq!(actions[17], Action::Redo);
-        assert_eq!(actions[18], Action::Pin);
-        assert_eq!(actions[19], Action::Longshot);
-        assert_eq!(actions[20], Action::Copy);
-        assert_eq!(actions[21], Action::Save);
+        assert_eq!(actions[17], Action::Undo);
+        assert_eq!(actions[18], Action::Redo);
+        assert_eq!(actions[19], Action::Pin);
+        assert_eq!(actions[20], Action::Longshot);
+        assert_eq!(actions[21], Action::Copy);
+        assert_eq!(actions[22], Action::Save);
         // OUT-2 / ADR 0041：文件组末尾新增快速保存
-        assert_eq!(actions[22], Action::QuickSave);
+        assert_eq!(actions[23], Action::QuickSave);
         assert_eq!(
-            actions[23..],
+            actions[24..],
             [
                 Action::FontPick,
                 Action::ToggleBold,
@@ -445,7 +499,7 @@ mod tests {
         let bar = layout(sel(100, 100, 400, 300), 2560, 1440, &all(), false, base());
         assert!(bar.second.is_none());
         assert_eq!(bar.rect.h, base().px(H_BASE));
-        assert_eq!(bar.hits.len(), 23);
+        assert_eq!(bar.hits.len(), 24);
     }
 
     /// 隐藏的元素不再有命中区，工具栏宽度随之变窄（R1/R2）。
@@ -537,7 +591,7 @@ mod tests {
         let full = layout_ex(s, 2560, 1440, &shown(&vis, false), base()).expect("应有工具栏");
         let editing = Shown {
             vis: &vis,
-            text_row: false,
+            second: SecondRow::None,
             show_output: false,
             show_move: false,
         };
@@ -596,6 +650,10 @@ mod tests {
             hover: None,
             badge_mark: crate::editor::BadgeMark::Num,
             badge_open: false,
+            second: crate::overlay::toolbar::SecondRow::None,
+            water_kind: crate::editor::WaterKind::Text,
+            water_tile: false,
+            water_alpha: crate::editor::DEFAULT_ALPHA,
         };
         let mut pm = Pixmap::new(800, 400).unwrap();
         pm.fill(tiny_skia::Color::from_rgba8(30, 30, 30, 255));

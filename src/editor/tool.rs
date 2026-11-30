@@ -23,11 +23,13 @@ pub enum Tool {
     Ellipse,
     /// EDT-15 手绘自由笔画：贝塞尔平滑。
     Freehand,
+    /// EDT-23 水印：文字 / 图片、透明度、单个 / 平铺，可拖框、可旋转。
+    Watermark,
 }
 
 impl Tool {
     /// 工具栏顺序。
-    pub const ALL: [Tool; 10] = [
+    pub const ALL: [Tool; 11] = [
         Tool::Rect,
         Tool::Arrow,
         Tool::Text,
@@ -38,6 +40,7 @@ impl Tool {
         Tool::Line,
         Tool::Ellipse,
         Tool::Freehand,
+        Tool::Watermark,
     ];
 }
 

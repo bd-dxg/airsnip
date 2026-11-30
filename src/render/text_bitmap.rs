@@ -116,12 +116,45 @@ pub(super) fn blend_glyphs(
     }
 }
 
-/// 单像素混合：`cov`（0-255）为字形覆盖度；目标 alpha 恒为不透明。
+/// 单像素混合：`cov`（0-255）为字形覆盖度。按 **预乘 source-over** 混合，`d` 是 tiny_skia
+/// 的预乘 RGBA 存储。
+///
+/// **目标 alpha 不能写死 255**（EDT-23 修）：截图底图不透明时两者等价（`a + 255·inv/255 = 255`），
+/// 但水印画在**透明图层**上时，AA 边缘（`cov` 很小）会变成「alpha 255 + RGB≈0」= 不透明近黑，
+/// 叠到画布上就是每个字外围一圈黑色描边（用户反馈「很丑」的原因）。
 fn blend_one(d: &mut [u8], color: [u8; 4], cov: u8) {
     let a = color[3] as u32 * cov as u32 / 255;
     let inv = 255 - a;
     for c in 0..3 {
         d[c] = ((d[c] as u32 * inv + color[c] as u32 * a) / 255) as u8;
     }
-    d[3] = 255;
+    d[3] = (a + d[3] as u32 * inv / 255).min(255) as u8;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 不透明底上行为与旧实现完全一致（截图上的标注文字不能变样）。
+    #[test]
+    fn opaque_destination_stays_opaque() {
+        let mut d = [10, 20, 30, 255];
+        blend_one(&mut d, [255, 255, 255, 255], 128);
+        assert_eq!(d[3], 255, "不透明底的 alpha 必须保持 255：{d:?}");
+        assert_eq!(d[0], ((10 * 127 + 255 * 128) / 255) as u8);
+    }
+
+    /// 透明底（水印图层）上：预乘存储的 RGB 必须与 alpha 成正比，
+    /// 否则 AA 边缘会变成不透明近黑 —— 屏幕上就是一圈黑色描边（EDT-23）。
+    #[test]
+    fn transparent_destination_keeps_premultiplied_alpha() {
+        let mut d = [0, 0, 0, 0];
+        blend_one(&mut d, [255, 255, 255, 255], 128);
+        assert_eq!(d[3], 128, "半覆盖对应半透明：{d:?}");
+        assert_eq!(d[0], 128, "预乘白：RGB 应等于 alpha：{d:?}");
+        // 极低覆盖度（AA 边缘）不能变成不透明黑
+        let mut e = [0, 0, 0, 0];
+        blend_one(&mut e, [255, 255, 255, 255], 1);
+        assert!(e[3] <= 2, "边缘像素应几乎透明：{e:?}");
+    }
 }

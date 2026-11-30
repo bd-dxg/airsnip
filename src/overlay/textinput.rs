@@ -40,6 +40,7 @@ impl super::Overlay {
             bold: self.bold,
             italic: self.italic,
             number: false,
+            water: false,
             select_all: false,
             hint: None,
             wrap: self.text_wrap_at(x as f32),
@@ -84,6 +85,7 @@ impl super::Overlay {
             bold,
             italic,
             number: false,
+            water: false,
             select_all: false,
             hint: None,
             // 重编辑按**当前选区**重算折行宽（issue #221）：改完选区想重排，双击进来重新提交即可；
@@ -110,6 +112,11 @@ impl super::Overlay {
         // EDT-12：改徽标内容（编号 / 对勾 / 叉号）走单独分支，空 / 非法则保持原样
         if edit.number {
             self.finish_number_edit(edit);
+            return;
+        }
+        // EDT-23：水印文字写回 `WaterContent::Text`，空内容 = 删除该水印
+        if edit.water {
+            self.finish_water_text(edit);
             return;
         }
         if edit.chars.is_empty() {

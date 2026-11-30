@@ -8,7 +8,7 @@
 
 use crate::editor::{Kind, Mode, Object, Point};
 
-use super::geometry::{SelRect, expand_rect};
+use super::geometry::{SelRect, expand_rect, union_rect};
 use super::objedit;
 use super::ui::Ui;
 
@@ -117,7 +117,20 @@ pub(in crate::overlay) fn hit_frame_edge(obj: &Object, x: i32, y: i32, ui: Ui) -
     if matches!(obj.kind, Kind::Arrow { .. } | Kind::Line { .. }) {
         return false;
     }
-    let f = objedit::frame_of(obj);
+    // EDT-23 水印：包围框跟着角度转，先把鼠标逆旋转回本地框再判定。
+    // 仍用 AABB 的话，旋转 45° 时鼠标会拖到一个看不见的斜边上。
+    let (x, y, f) = if let Some(wf) = objedit::water_frame(obj) {
+        let p = crate::editor::water::unrotate_about(Point::new(x as f32, y as f32), wf.center, wf.angle);
+        let f = SelRect {
+            x: wf.bounds.x0.floor() as i32,
+            y: wf.bounds.y0.floor() as i32,
+            w: (wf.bounds.x1 - wf.bounds.x0).ceil() as i32,
+            h: (wf.bounds.y1 - wf.bounds.y0).ceil() as i32,
+        };
+        (p.x.round() as i32, p.y.round() as i32, f)
+    } else {
+        (x, y, objedit::frame_of(obj))
+    };
     let pick = pick_radius(ui);
     // 整块包围盒（含外扩）：小对象直接判定整块
     let (ox, oy) = (f.x - pick, f.y - pick);
@@ -165,6 +178,8 @@ pub(super) fn is_degenerate(obj: &Object) -> bool {
                 .sum();
             pts.len() < 2 || len < 2.0
         }
+        // EDT-23 水印：单击（没拖出尺寸）也会被 `commit_draft` 补成默认框，永不丢弃
+        Kind::Watermark { .. } => false,
     }
 }
 
@@ -249,15 +264,22 @@ impl super::Overlay {
         }
     }
 
-    /// 选中对象占据的像素区域。
+    /// 选中对象占据的像素区域（**含旋转手柄**）：所有「局部重绘」脏区都从这里长出来。
     pub(super) fn selected_clip(&self) -> Option<SelRect> {
-        let c = crate::render::bounds_to_clip(&self.selected_object()?.bounds());
-        Some(SelRect {
+        let obj = self.selected_object()?;
+        let c = crate::render::bounds_to_clip(&obj.bounds());
+        let own = SelRect {
             x: c.0,
             y: c.1,
             w: c.2 - c.0,
             h: c.3 - c.1,
-        })
+        };
+        // EDT-23 水印的旋转手柄站在框顶边外 20 基准像素，比通用手柄外扩量更远：
+        // 不并进来，拖缩放手柄改完框尺寸后屏上会留下一块旧手柄残影。
+        match objedit::rotate_grip_rect(obj, self.ui) {
+            Some(g) => union_rect(Some(own), Some(g)),
+            None => Some(own),
+        }
     }
 }
 

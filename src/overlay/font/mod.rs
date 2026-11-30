@@ -52,15 +52,17 @@ fn apply_fields(
     }
 }
 
-/// 工具栏布局是否需要重建：`None` = 还没建过布局，`Some(second)` = 现有布局的第二行是否存在。
+/// 工具栏布局是否需要重建：`None` = 还没建过布局，`Some(row2)` = 现有布局的第二行类型。
 ///
 /// **`None` 不等于「不需要工具栏」**：元素全被隐藏时布局确实是 `None`，但贴图编辑
 /// （ADR 0028）的选区是 seed 的、不走 `set_selection`，工具栏只能由 `refresh_toolbar`
 /// 建出来——把「`None` + 不需要第二行」当成「无事可做」会让整条工具栏永不出现（issue #152）。
-fn bar_stale(bar: Option<bool>, want_second: bool) -> bool {
+///
+/// EDT-23：第二个参数从 bool 变成 `SecondRow`——“文本行 ⇄ 水印行”的切换也要重建布局。
+fn bar_stale(bar: Option<crate::overlay::toolbar::SecondRow>, want_second: crate::overlay::toolbar::SecondRow) -> bool {
     match bar {
         None => true,
-        Some(second) => second != want_second,
+        Some(row2) => row2 != want_second,
     }
 }
 
@@ -92,10 +94,24 @@ impl super::Overlay {
                 .is_some_and(|o| matches!(o.kind, Kind::Text { .. }))
     }
 
-    /// 第二行**实际**是否出现：需求（文本工具 / 选中文本 / 正在输入）与工具栏显隐开关
-    /// 的交集（EDT-16：整行一个开关）。
-    pub(super) fn text_row_shown(&self) -> bool {
-        self.text_row_visible() && self.visibility.visible(crate::settings::ToolbarSlot::TextRow)
+    /// 水印第二行是否展开（EDT-23）：水印工具、或选中了水印对象（含双击再编辑文字）。
+    fn water_row_visible(&self) -> bool {
+        self.mode.tool() == Some(editor::Tool::Watermark)
+            || self
+                .selected_object()
+                .is_some_and(|o| matches!(o.kind, Kind::Watermark { .. }))
+    }
+
+    /// 第二行内容（EDT-4 文本行 / EDT-23 水印行 / 无）：文本行优先。
+    pub(super) fn second_row(&self) -> crate::overlay::toolbar::SecondRow {
+        use crate::overlay::toolbar::SecondRow;
+        if self.text_row_visible() {
+            SecondRow::Text
+        } else if self.water_row_visible() {
+            SecondRow::Water
+        } else {
+            SecondRow::None
+        }
     }
 
     /// 第二行展示的字体状态：输入态 > 选中文本对象 > 默认值。
@@ -123,8 +139,8 @@ impl super::Overlay {
         let Some(sel) = self.selection else {
             return;
         };
-        let want = self.text_row_shown();
-        if !bar_stale(self.bar.as_ref().map(|b| b.second.is_some()), want) {
+        let want = self.second_row();
+        if !bar_stale(self.bar.as_ref().map(|b| b.row2), want) {
             return;
         }
         let old = self.chrome_rect();
@@ -248,6 +264,7 @@ impl super::Overlay {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::overlay::toolbar::SecondRow;
 
     fn fields() -> (Arc<str>, f32, bool, bool) {
         (Arc::from(editor::DEFAULT_FONT_FAMILY), 24.0, false, false)
@@ -257,13 +274,30 @@ mod tests {
     fn bar_rebuilds_when_missing_even_without_second_row() {
         // 贴图编辑的工具栏只能由 `refresh_toolbar` 建出来：`None + 不需要第二行` 必须重建，
         // 否则整条工具栏永不出现（v0.11.0 回归）
-        assert!(bar_stale(None, false), "没建过布局就必须重建（贴图编辑路径）");
-        assert!(bar_stale(None, true), "需要第二行时同样要重建");
-        // 已有布局：只有「第二行要不要出现」变化时才重建
-        assert!(!bar_stale(Some(false), false), "单行且不需要第二行：无需重建");
-        assert!(!bar_stale(Some(true), true), "两行且需要第二行：无需重建");
-        assert!(bar_stale(Some(false), true), "需要第二行但当前是单行：重建");
-        assert!(bar_stale(Some(true), false), "不需要第二行但当前是两行：重建");
+        assert!(bar_stale(None, SecondRow::None), "没建过布局就必须重建（贴图编辑路径）");
+        assert!(bar_stale(None, SecondRow::Text), "需要第二行时同样要重建");
+        // 已有布局：只有「第二行要不要出现 / 是哪一行」变化时才重建
+        assert!(
+            !bar_stale(Some(SecondRow::None), SecondRow::None),
+            "单行且不需要第二行：无需重建"
+        );
+        assert!(
+            !bar_stale(Some(SecondRow::Text), SecondRow::Text),
+            "文本行且需要文本行：无需重建"
+        );
+        assert!(
+            bar_stale(Some(SecondRow::None), SecondRow::Text),
+            "需要第二行但当前是单行：重建"
+        );
+        assert!(
+            bar_stale(Some(SecondRow::Text), SecondRow::None),
+            "不需要第二行但当前是两行：重建"
+        );
+        // EDT-23：文本行 ⇄ 水印行也要重建（控件不同、宽度不同）
+        assert!(
+            bar_stale(Some(SecondRow::Text), SecondRow::Water),
+            "文本行切水印行：重建"
+        );
     }
 
     #[test]

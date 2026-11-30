@@ -21,6 +21,18 @@ impl super::Overlay {
                 ..
             }) => self.toggle_badge_mark(i),
             Some(Kind::Number { .. }) => self.begin_edit_number(i),
+            // EDT-23 水印：文字水印双击改文字；图片水印双击换图（与第二行「换图…」同一套）
+            Some(Kind::Watermark { content, .. }) => match content.as_ref() {
+                crate::editor::WaterContent::Text { .. } => {
+                    self.begin_water_text(i);
+                    true
+                }
+                crate::editor::WaterContent::Image { .. } => {
+                    self.selected = Some(i);
+                    self.water_pick_image();
+                    true
+                }
+            },
             _ => false,
         }
     }
@@ -85,6 +97,7 @@ impl super::Overlay {
             bold: true,
             italic: false,
             number: true,
+            water: false,
             select_all: false,
             hint: None,
             // 徽标内容是单个数字 / 勾叉，不绕行（issue #221）

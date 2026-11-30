@@ -2,9 +2,12 @@
 //! 标注状态与输出（EDT-1/2/7、OUT-1/2/3）：当前工具与样式、工具栏动作、
 //! 撤销/重做、复制与保存。
 
+mod bar;
 mod cancel;
+mod color;
 mod output;
 pub(super) mod style;
+mod water;
 
 use cancel::{CancelStep, cancel_step};
 pub(in crate::overlay) use style::{fill_enabled_for, gradient_enabled_for, has_stroke, line_enabled_for};
@@ -16,37 +19,8 @@ use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
 use super::{geometry::SelRect, toolbar};
-use crate::editor::Style;
 
 impl super::Overlay {
-    /// 推进到下一套渐变（EDT-19）：**落笔成对象**与**切换工具**都调用它。
-    /// 用「基准 + 计数」生成，不拿上一套终点当起点（否则经 u8 往返逐套漂、步长越走越小）。
-    pub(super) fn advance_gradient(&mut self) {
-        self.gradient_count = self.gradient_count.wrapping_add(1);
-        self.gradient = crate::editor::Gradient::nth(self.gradient_base, self.gradient_count);
-    }
-
-    /// 当前标注色（EDT-7）：渐变色块时用渐变中点作代表色（取色面板 / 提示 / 徽标对比度）。
-    pub(super) fn current_color(&self) -> [u8; 4] {
-        if self.color_index >= crate::editor::GRADIENT_SWATCH {
-            self.gradient.representative()
-        } else {
-            self.colors[self.color_index]
-        }
-    }
-
-    /// 当前样式（EDT-7：颜色 + 连续线宽；EDT-18：线型；EDT-19：渐变）。
-    /// 渐变的**推进不在这里**：只在草稿真的提交成对象时推进（见 `commit_draft`），
-    /// 否则「点一下只选中对象」也会白吐一套（ADR 0023 的退化丢弃）。
-    pub(super) fn current_style(&self) -> Style {
-        let style = Style::new(self.current_color(), self.line_width).with_line(self.line_style);
-        if self.color_index >= crate::editor::GRADIENT_SWATCH {
-            style.with_gradient(self.gradient)
-        } else {
-            style
-        }
-    }
-
     /// 按下键对应的标注工具（工具切换键配置，M3）。
     pub(super) fn tool_by_key(&self, vk: u32) -> Option<crate::editor::Tool> {
         let k = &self.tool_keys;
@@ -70,6 +44,8 @@ impl super::Overlay {
             Some(crate::editor::Tool::Ellipse)
         } else if vk == k.freehand {
             Some(crate::editor::Tool::Freehand)
+        } else if vk == k.watermark {
+            Some(crate::editor::Tool::Watermark)
         } else {
             None
         }
@@ -112,32 +88,7 @@ impl super::Overlay {
         self.tool_by_key(vk).map(crate::editor::Mode::Draw)
     }
 
-    pub(super) fn bar_state(&self) -> toolbar::State {
-        let (font_family, font_size, bold, italic) = self.font_state();
-        let tool = self.mode.tool();
-        toolbar::State {
-            tool,
-            color: self.color_index,
-            colors: self.colors,
-            gradient: self.gradient,
-            gradient_enabled: gradient_enabled_for(tool, self.selected_object()),
-            filled: self.filled,
-            fill_enabled: fill_enabled_for(tool, self.selected_object()),
-            line_style: self.line_style,
-            line_enabled: line_enabled_for(tool, self.selected_object(), self.filled),
-            line_open: self.line_menu.is_some(),
-            can_undo: self.doc.can_undo(),
-            can_redo: self.doc.can_redo(),
-            font_family,
-            bold,
-            italic,
-            font_size,
-            font_open: self.font_list.is_some(),
-            hover: self.tip.hover_button(),
-            badge_mark: self.badge_mark,
-            badge_open: self.badge_menu.is_some(),
-        }
-    }
+    /// 工具栏状态快照（EDT-7 / EDT-16 / EDT-19 / EDT-20 / EDT-23）见 `annotate::bar`。
 
     /// 执行工具栏动作（EDT-7）。
     /// **这里不得查「工具栏可见性」**（EDT-16）：隐藏只是不绘制，能力必须照旧——
@@ -155,9 +106,20 @@ impl super::Overlay {
         if action != toolbar::Action::BadgeMenu {
             self.close_badge_menu();
         }
+        // EDT-23：水印第二行的动作（文字 / 图片、单个 / 平铺、换图、透明度展示）
+        // 提前分流，避免把这些分支堆在下面的通用 match 里
+        if self.apply_water_action(action) {
+            self.refresh_toolbar();
+            self.repaint_toolbar_chrome();
+            return;
+        }
         match action {
             toolbar::Action::Tool(t) => {
                 self.mode = crate::editor::Mode::Draw(t);
+                // EDT-23：图片水印还没选过图时，切到水印工具就弹文件对话框
+                if t == crate::editor::Tool::Watermark {
+                    self.prepare_watermark();
+                }
                 // 换工具也换一套：用户口径「换成箭头时就应该改变颜色」
                 if self.color_index >= crate::editor::GRADIENT_SWATCH {
                     self.advance_gradient();
@@ -231,6 +193,12 @@ impl super::Overlay {
             | toolbar::Action::FontSmaller
             | toolbar::Action::FontLarger
             | toolbar::Action::FontSize => return self.on_font_action(action),
+            // EDT-23：水印第二行的动作由 `annotate::water` 处理（上面已提前 return），
+            // 这里保留空分支只为满足穷举
+            toolbar::Action::WaterKind(_)
+            | toolbar::Action::WaterTile(_)
+            | toolbar::Action::WaterPickImage
+            | toolbar::Action::WaterOpacity => {}
         }
         // 工具栏自身外观或第二行显隐可能变化
         self.refresh_toolbar();
@@ -323,7 +291,7 @@ impl super::Overlay {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::{Kind, Object};
+    use crate::editor::{Kind, Object, Style};
 
     /// 渐变可用性（EDT-19）：移动态无选中时**仍可用**（只是设定下次绘制的样式），
     /// 只有当前工具 / 选中对象本身不支持时才灰。

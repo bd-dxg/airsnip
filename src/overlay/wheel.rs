@@ -50,6 +50,11 @@ impl super::Overlay {
                 self.number_font_size = (self.number_font_size + step).clamp(r.0, r.1);
             }
             crate::editor::Tool::Highlight | crate::editor::Tool::Glow => {}
+            // EDT-23 水印：滚轮只调透明度（字号由框高定，没有可调的连续值）
+            crate::editor::Tool::Watermark => {
+                let r = crate::editor::ALPHA_RANGE;
+                self.water.alpha = (self.water.alpha + step * crate::editor::ALPHA_STEP / 3.0).clamp(r.0, r.1);
+            }
         }
     }
 
@@ -104,6 +109,18 @@ impl super::Overlay {
                     if changed {
                         *font_size = fs;
                         self.font_size = fs;
+                    }
+                    changed
+                }
+                // EDT-23 水印：滚轮 = 透明度（每格 5%，`Ctrl` 三倍步进与其它属性一致），
+                // 同时写回运行时默认值——下次绘制沿用
+                Kind::Watermark { alpha, .. } => {
+                    let r = crate::editor::ALPHA_RANGE;
+                    let next = (*alpha + step * crate::editor::ALPHA_STEP).clamp(r.0, r.1);
+                    let changed = (*alpha - next).abs() > 1e-4;
+                    if changed {
+                        *alpha = next;
+                        self.water.alpha = next;
                     }
                     changed
                 }

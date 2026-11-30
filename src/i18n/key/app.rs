@@ -26,6 +26,8 @@ keys!(
         /// WebP 筛选器（写明无损）。
         DialogWebp,
         DialogPickFolder,
+        /// 水印图片选择对话框标题（EDT-23）。
+        DialogPickImage,
 
         // ── 热键注册（app.hotkey.*）──
         /// 截图热键在提示里的名字。

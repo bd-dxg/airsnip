@@ -7,11 +7,17 @@
 //! 命中优先级（对象手柄 > 曲线控制柄 > 选区手柄 > 对象）见 `interaction`。
 
 mod drag;
+mod drag_water;
 mod frame;
+mod water;
 
 pub(in crate::overlay) use frame::draw_frame;
+pub(super) use water::{
+    WaterFrame, bounds_handle_point, rotate_grip_rect, rotate_handle_point, water_frame, water_handle_points,
+    water_tiled,
+};
 
-use crate::editor::{Bounds, Kind, Object};
+use crate::editor::{Bounds, Kind, Object, Point};
 use crate::render;
 
 use super::geometry::SelRect;
@@ -40,6 +46,8 @@ pub(super) enum ObjHandle {
     LineTo,
     /// 圆角控制柄（EDT-1）：拖拽改变矩形类对象的圆角半径。
     Radius,
+    /// 旋转手柄（EDT-23 水印专用）：绕框中心旋转，`Shift` 吸 15° 整数倍。
+    Rotate,
 }
 
 /// 缩放后的最小边长（物理像素），避免对象被拖成零尺寸。
@@ -93,10 +101,14 @@ fn handle_point(f: SelRect, h: ObjHandle) -> (f32, f32) {
         ObjHandle::NE => (x1, y0),
         ObjHandle::SW => (x0, y1),
         ObjHandle::SE => (x1, y1),
-        // 箭头端点手柄不基于包围框（见 `frame::draw_frame` 的早退分支），不参与此处布局
-        ObjHandle::ArrowFrom | ObjHandle::ArrowTo | ObjHandle::Radius | ObjHandle::LineFrom | ObjHandle::LineTo => {
-            (cx, cy)
-        }
+        // 箭头端点手柄不基于包围框（见 `frame::draw_frame` 的早退分支），不参与此处布局；
+        // 旋转手柄（EDT-23）的位置由 `rotate_handle_point` 单独算
+        ObjHandle::ArrowFrom
+        | ObjHandle::ArrowTo
+        | ObjHandle::Radius
+        | ObjHandle::LineFrom
+        | ObjHandle::LineTo
+        | ObjHandle::Rotate => (cx, cy),
     }
 }
 
@@ -142,6 +154,31 @@ pub(in crate::overlay) fn hit_handle(obj: &Object, x: i32, y: i32, ui: Ui) -> Op
         return None;
     }
     let f = frame_of(obj);
+    // EDT-23 水印：本地坐标判定——先把鼠标点逆旋转回未旋转的框，再按旋转 / 八向手柄判定。
+    // 平铺也提供旋转手柄（改阵列方向），所以这里不再按 tile 分支。
+    if let Some(wf) = water_frame(obj) {
+        let (hx, hy) = rotate_handle_point(&wf, ui);
+        if (hx - x as f32).abs() <= pick && (hy - y as f32).abs() <= pick {
+            return Some(ObjHandle::Rotate);
+        }
+        let local = crate::editor::water::unrotate_about(Point::new(x as f32, y as f32), wf.center, wf.angle);
+        for h in [
+            ObjHandle::NW,
+            ObjHandle::N,
+            ObjHandle::NE,
+            ObjHandle::W,
+            ObjHandle::E,
+            ObjHandle::SW,
+            ObjHandle::S,
+            ObjHandle::SE,
+        ] {
+            let (px, py) = bounds_handle_point(wf.bounds, h);
+            if (px - local.x).abs() <= pick && (py - local.y).abs() <= pick {
+                return Some(h);
+            }
+        }
+        return None;
+    }
     // 圆角控制柄优先：它离右上角缩放手柄很近，不先判定就永远抢不到
     if let Some((hx, hy)) = radius_handle_point(obj, ui)
         && (hx - x as f32).abs() <= pick
@@ -263,6 +300,95 @@ mod tests {
             },
             style: Style::new([255, 0, 0, 255], 2.0),
         }
+    }
+
+    fn water_obj(angle: f32, tile: bool) -> Object {
+        Object {
+            kind: Kind::Watermark {
+                a: Point::new(0.0, 0.0),
+                b: Point::new(100.0, 50.0),
+                angle,
+                alpha: 0.4,
+                tile,
+                content: std::sync::Arc::new(crate::editor::WaterContent::Text {
+                    text: std::sync::Arc::from("内测版"),
+                    font_family: std::sync::Arc::from("Microsoft YaHei UI"),
+                    bold: false,
+                    italic: false,
+                }),
+            },
+            style: Style::new([255, 0, 0, 255], 2.0),
+        }
+    }
+
+    /// EDT-23：旋转 90° 后旋转手柄仍能从**旋转后**的位置命中；平铺不提供旋转手柄。
+    #[test]
+    fn rotated_watermark_rotation_handle_hits() {
+        let upright = water_obj(0.0, false);
+        let wf = water_frame(&upright).expect("水印应有本地框");
+        let (hx, hy) = rotate_handle_point(&wf, base());
+        assert!(
+            (hy - (wf.bounds.y0 - base().f(crate::editor::water::ROTATE_GRIP_BASE))).abs() < 1.0,
+            "未旋转时手柄应在框顶上方：{hx} {hy}"
+        );
+        assert_eq!(
+            hit_handle(&upright, hx as i32, hy as i32, base()),
+            Some(ObjHandle::Rotate)
+        );
+
+        // 旋转 90°：手柄位置不再在顶边正上方，但仍能命中
+        let rotated = water_obj(std::f32::consts::FRAC_PI_2, false);
+        let wf90 = water_frame(&rotated).unwrap();
+        let (rx, ry) = rotate_handle_point(&wf90, base());
+        assert!((rx - hx).abs() > 5.0 || (ry - hy).abs() > 5.0, "手柄应随角度移动");
+        assert_eq!(
+            hit_handle(&rotated, rx as i32, ry as i32, base()),
+            Some(ObjHandle::Rotate)
+        );
+
+        // 平铺也提供旋转手柄（改阵列方向），所以同样命中；位置随内容角度转
+        let tiled = water_obj(0.0, true);
+        let wf_t = water_frame(&tiled).unwrap();
+        let (tx, ty) = rotate_handle_point(&wf_t, base());
+        assert_eq!(
+            hit_handle(&tiled, tx as i32, ty as i32, base()),
+            Some(ObjHandle::Rotate)
+        );
+    }
+
+    /// EDT-23：平铺的**框**始终水平（内容方向由旋转手柄调）——
+    /// 否则用户会拖出一个斜框、手柄也跟着转。
+    #[test]
+    fn tiled_watermark_frame_stays_horizontal() {
+        let tiled = water_obj(0.6, true);
+        let wf = water_frame(&tiled).expect("应有本地框");
+        assert_eq!(wf.angle, 0.0, "平铺框不应跟随对象角度");
+        assert!((wf.content_angle - 0.6).abs() < 1e-6, "内容角度保留，用于阵列方向");
+        // 同一对象关掉平铺后框跟着转（单个水印的正常行为）
+        let single = water_obj(0.6, false);
+        assert!((water_frame(&single).unwrap().angle - 0.6).abs() < 1e-6);
+        // 新建平铺的默认角度是 45°
+        assert!((crate::editor::water::default_angle(true) - crate::editor::water::TILE_ANGLE).abs() < 1e-6);
+    }
+
+    /// EDT-23：八向手柄跟着框一起逆时针旋转 90°（本地顶部 → 世界右侧）。
+    #[test]
+    fn watermark_handles_follow_rotation() {
+        let rotated = water_obj(std::f32::consts::FRAC_PI_2, false);
+        let wf = water_frame(&rotated).unwrap();
+        let pts = water_handle_points(&wf);
+        let n = pts.iter().find(|(h, _)| *h == ObjHandle::N).unwrap().1;
+        let e = pts.iter().find(|(h, _)| *h == ObjHandle::E).unwrap().1;
+        // 中心 (50, 25)，本地 N(50, 0) 顺时针 90° → (75, 25) = 原本 E 的位置
+        assert!(
+            (n.0 - 75.0).abs() < 1.0 && (n.1 - 25.0).abs() < 1.0,
+            "N 应转到右侧：{n:?}"
+        );
+        // 本地 E(100, 25) → (50, 75)
+        assert!(
+            (e.0 - 50.0).abs() < 1.0 && (e.1 - 75.0).abs() < 1.0,
+            "E 应转到下方：{e:?}"
+        );
     }
 
     #[test]

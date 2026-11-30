@@ -52,6 +52,7 @@ keys!(
         ToolLine,
         ToolEllipse,
         ToolFreehand,
+        ToolWatermark,
 
         // ── 工具栏元素（settings.toolbar.slot.*）──
         SlotColor1,

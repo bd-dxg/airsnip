@@ -20,6 +20,7 @@ pub(in crate::i18n) fn app(k: crate::i18n::AppKey) -> &'static str {
         DialogJpeg => "JPEG 画像",
         DialogWebp => "WebP 画像（可逆）",
         DialogPickFolder => "保存フォルダーを選択",
+        DialogPickImage => "透かし画像を選択",
 
         HotkeyNameCapture => "スクリーンショット",
         HotkeyNamePin => "ピン留め",

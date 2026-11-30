@@ -241,6 +241,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     app.config.badge_mark = mark;
                     changed = true;
                 }
+                // 水印偏好（EDT-23）：内容类型 / 文字 / 图片路径 / 透明度 / 平铺
+                if let Some(p) = crate::settings::water::water_take() {
+                    app.config.water = p.sanitized();
+                    changed = true;
+                }
                 if changed {
                     app.config.save();
                 }

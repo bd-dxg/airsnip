@@ -112,6 +112,7 @@ mod tests {
             bold: false,
             italic: false,
             number: false,
+            water: false,
             select_all: false,
             hint: None,
             wrap: None,

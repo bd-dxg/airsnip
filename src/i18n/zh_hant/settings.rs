@@ -47,6 +47,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         ToolLine => "直線",
         ToolEllipse => "橢圓",
         ToolFreehand => "手繪",
+        ToolWatermark => "浮水印",
 
         SlotColor1 => "顏色1",
         SlotColor2 => "顏色2",

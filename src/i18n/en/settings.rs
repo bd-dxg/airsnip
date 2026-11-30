@@ -49,6 +49,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         ToolLine => "Line",
         ToolEllipse => "Ellipse",
         ToolFreehand => "Freehand",
+        ToolWatermark => "Watermark",
 
         SlotColor1 => "Color 1",
         SlotColor2 => "Color 2",

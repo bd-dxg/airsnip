@@ -5,7 +5,7 @@
 
 use super::{
     Action, BTN_BASE, FONT_BTN_W_BASE, GAP_BASE, H_BASE, H2_BASE, PAD_BASE, ROW_GAP_BASE, SEP_BASE, SIZE_W_BASE,
-    SW_BASE, Toolbar,
+    SW_BASE, SecondRow, Toolbar, WATER_BTN_W_BASE,
 };
 use crate::overlay::geometry::{SelRect, info_offset, info_text_below, info_text_h};
 use crate::overlay::ui::Ui;
@@ -36,8 +36,8 @@ impl Cursor {
 pub struct Shown<'a> {
     /// 工具栏元素显隐（设置面板「工具栏」页）。
     pub vis: &'a ToolbarConfig,
-    /// 是否要文本第二行：调用方给「文本工具 / 选中文本 / 正在输入」，此处再与显隐开关求与。
-    pub text_row: bool,
+    /// 第二行内容：无 / 文本字体行 / 水印控件行（EDT-4 / EDT-23）。
+    pub second: SecondRow,
     /// 贴图编辑模式（ADR 0028）：输出组（贴图 / 长截图）整体不出现。
     pub show_output: bool,
     /// 选区是否可移动（ADR 0036）：贴图编辑模式选区锁定，「移动」按钮不画。
@@ -121,9 +121,8 @@ pub fn layout_ex(sel: SelRect, screen_w: i32, screen_h: i32, shown: &Shown, ui: 
     let row1_empty = hits.is_empty();
     let w1 = if row1_empty { 0 } else { c.x - gap + pad };
 
-    // 第二行（EDT-4）：字体族按钮 + B / I + 字号 − 数值 +
-    // 整行一个显隐开关（EDT-16）：隐藏后即使文本工具激活也不出现
-    let text_row = shown.text_row && shown.draws(ToolbarSlot::TextRow);
+    // 第二行（EDT-4 文本行 / EDT-23 水印行）：整行一个显隐开关（EDT-16）
+    let second_row = shown.second != SecondRow::None && shown.draws(ToolbarSlot::TextRow);
     let mut c2 = Cursor { x: pad, gap, sep };
     let mut hits2: Vec<(SelRect, Action)> = Vec::new();
     let mut item2 = |c: &mut Cursor, w: i32, action: Action| {
@@ -131,16 +130,35 @@ pub fn layout_ex(sel: SelRect, screen_w: i32, screen_h: i32, shown: &Shown, ui: 
         let y = (h2 - btn) / 2;
         hits2.push((SelRect { x, y, w, h: btn }, action));
     };
-    if text_row {
-        item2(&mut c2, ui.px(FONT_BTN_W_BASE), Action::FontPick);
-        c2.sep();
-        item2(&mut c2, btn, Action::ToggleBold);
-        item2(&mut c2, btn, Action::ToggleItalic);
-        c2.sep();
-        item2(&mut c2, btn, Action::FontSmaller);
-        item2(&mut c2, ui.px(SIZE_W_BASE), Action::FontSize);
-        item2(&mut c2, btn, Action::FontLarger);
+    if second_row {
+        match shown.second {
+            SecondRow::Text => {
+                item2(&mut c2, ui.px(FONT_BTN_W_BASE), Action::FontPick);
+                c2.sep();
+                item2(&mut c2, btn, Action::ToggleBold);
+                item2(&mut c2, btn, Action::ToggleItalic);
+                c2.sep();
+                item2(&mut c2, btn, Action::FontSmaller);
+                item2(&mut c2, ui.px(SIZE_W_BASE), Action::FontSize);
+                item2(&mut c2, btn, Action::FontLarger);
+            }
+            // EDT-23：文字 / 图片 │ 单个 / 平铺 │ 透明度 │ 换图。
+            // 「换图」总是画：文字模式下点它也会切到图片模式（省一个状态依赖）
+            SecondRow::Water => {
+                let wb = ui.px(WATER_BTN_W_BASE);
+                item2(&mut c2, wb, Action::WaterKind(crate::editor::WaterKind::Text));
+                item2(&mut c2, wb, Action::WaterKind(crate::editor::WaterKind::Image));
+                c2.sep();
+                item2(&mut c2, wb, Action::WaterTile(false));
+                item2(&mut c2, wb, Action::WaterTile(true));
+                c2.sep();
+                item2(&mut c2, ui.px(SIZE_W_BASE), Action::WaterOpacity);
+                item2(&mut c2, wb, Action::WaterPickImage);
+            }
+            SecondRow::None => {}
+        }
     }
+    let text_row = second_row;
     let w2 = if text_row { c2.x - gap + pad } else { 0 };
 
     // R4：一个元素都不画就不存在工具栏（连尺寸提示的避让也不需要）
@@ -202,6 +220,7 @@ pub fn layout_ex(sel: SelRect, screen_w: i32, screen_h: i32, shown: &Shown, ui: 
         rect,
         first,
         second,
+        row2: if text_row { shown.second } else { SecondRow::None },
         ui,
         gap,
         hits: hits.collect(),

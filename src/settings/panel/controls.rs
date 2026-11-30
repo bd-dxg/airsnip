@@ -148,6 +148,7 @@ pub enum RowId {
     ToolEllipse,
     /// 工具切换键：手绘自由笔画（EDT-15）。
     ToolFreehand,
+    ToolWatermark,
     /// 无修饰键风险提示（只读）。
     Widenote,
     /// 一键恢复默认快捷键（SYS-2，快捷键页底部）。

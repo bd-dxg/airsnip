@@ -36,6 +36,14 @@ impl Kind {
             Kind::Ellipse { a, b, filled, .. } => hit_ellipse(*a, *b, *filled, q, tol),
             // EDT-15 手绘：点到折线距离
             Kind::Freehand { pts } => curve::dist_to_polyline(pts.as_slice(), q) <= tol,
+            // EDT-23 水印：先逆旋转到本地坐标再按框内命中。
+            // 用 `frame_angle`：平铺的框是水平区域（内容才斜 45°），按内容角度判定会错位。
+            Kind::Watermark { a, b, angle, tile, .. } => {
+                let c = super::water::center(*a, *b);
+                let local = super::water::unrotate_about(q, c, super::water::frame_angle(*angle, *tile));
+                let (x0, y0, x1, y1) = super::water::local_rect(*a, *b);
+                hit_rect(Point::new(x0, y0), Point::new(x1, y1), true, local, tol)
+            }
         }
     }
 }

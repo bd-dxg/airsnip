@@ -11,8 +11,8 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, IFileOpenDialog, IFileSaveDialog,
-    IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
+    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, IFileOpenDialog,
+    IFileSaveDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
 };
 use windows::core::{GUID, HSTRING, PCWSTR, w};
 
@@ -136,6 +136,43 @@ pub fn pick_folder(owner: HWND, initial: Option<&Path>) -> Option<PathBuf> {
         if let Some(item) = initial.and_then(shell_item) {
             let _ = dlg.SetFolder(&item);
         }
+        dlg.Show(Some(owner)).ok()?;
+        item_path(&dlg.GetResult().ok()?)
+    }
+}
+
+/// 图片选择对话框（EDT-23 水印）：返回用户选定的图片路径；取消或失败返回 `None`。
+/// 筛选器 = PNG / JPEG / WebP（解码器对应 `render::image_asset`）。
+pub fn pick_image_file(owner: HWND) -> Option<PathBuf> {
+    let _com = ComGuard::new();
+    unsafe {
+        let dlg: IFileOpenDialog = CoCreateInstance(&CLSID_FILE_OPEN_DIALOG, None, CLSCTX_ALL).ok()?;
+        if let Ok(opts) = dlg.GetOptions() {
+            let _ = dlg.SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST);
+        }
+        let title = wide(crate::i18n::AppKey::DialogPickImage.text());
+        let _ = dlg.SetTitle(PCWSTR(title.as_ptr()));
+        let names = [
+            crate::i18n::AppKey::DialogPng.text(),
+            crate::i18n::AppKey::DialogJpeg.text(),
+            crate::i18n::AppKey::DialogWebp.text(),
+        ]
+        .map(wide);
+        let filters = [
+            COMDLG_FILTERSPEC {
+                pszName: PCWSTR(names[0].as_ptr()),
+                pszSpec: w!("*.png"),
+            },
+            COMDLG_FILTERSPEC {
+                pszName: PCWSTR(names[1].as_ptr()),
+                pszSpec: w!("*.jpg;*.jpeg"),
+            },
+            COMDLG_FILTERSPEC {
+                pszName: PCWSTR(names[2].as_ptr()),
+                pszSpec: w!("*.webp"),
+            },
+        ];
+        let _ = dlg.SetFileTypes(&filters);
         dlg.Show(Some(owner)).ok()?;
         item_path(&dlg.GetResult().ok()?)
     }

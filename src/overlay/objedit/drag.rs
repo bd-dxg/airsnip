@@ -88,17 +88,22 @@ impl super::super::Overlay {
                     obj.kind = orig.kind.clone();
                     obj.kind.set_corner(base + radius_delta(x - px, y - py));
                 }
+                // EDT-23 旋转手柄（见 `drag_water`）
+                ObjHandle::Rotate => super::drag_water::rotate(obj, &orig, x, y, shift),
                 // 八向缩放（Shift + 角手柄 = 等比）
                 _ => {
-                    let target = if shift {
-                        resized_aspect(frame, handle, x, y)
-                    } else {
-                        resized(frame, handle, x, y)
-                    };
-                    obj.kind = orig.kind.clone();
-                    obj.kind.remap(frame, target);
-                    // 文本：几何缩放只给出字号比例，尺寸缓存用渲染层重新测量（EDT-4）
-                    crate::render::text::remeasure(&mut obj.kind);
+                    // EDT-23 水印沿本地轴缩放（见 `drag_water`）；其余对象走通用逻辑
+                    if !super::drag_water::resize(obj, &orig, handle, x, y, shift) {
+                        let target = if shift {
+                            resized_aspect(frame, handle, x, y)
+                        } else {
+                            resized(frame, handle, x, y)
+                        };
+                        obj.kind = orig.kind.clone();
+                        obj.kind.remap(frame, target);
+                        // 文本：几何缩放只给出字号比例，尺寸缓存用渲染层重新测量（EDT-4）
+                        crate::render::text::remeasure(&mut obj.kind);
+                    }
                 }
             }
         }
@@ -106,7 +111,16 @@ impl super::super::Overlay {
         if let Some(d) = self.obj_drag.as_mut() {
             d.moved = moved || changed;
         }
-        self.repaint_selected(before);
+        // 旋转会大幅改变包围盒（90° 时宽高互换），只重绘旧 + 新 AABB 的并集可能残留，
+        // 按整个选区外扩一档重绘；其余手柄仍用精确的旧/新包围盒。
+        if matches!(handle, ObjHandle::Rotate) {
+            if let Some(sel) = self.selection {
+                let pad = self.dirty_pad();
+                self.repaint(expand_rect(sel, pad));
+            }
+        } else {
+            self.repaint_selected(before);
+        }
     }
     /// 松开：有变化才进撤销栈（单击选中不留历史）。
     pub(in crate::overlay) fn end_obj_drag(&mut self) {

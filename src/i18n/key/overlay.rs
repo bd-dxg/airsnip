@@ -16,6 +16,7 @@ keys!(
         TipToolLine,
         TipToolEllipse,
         TipToolFreehand,
+        TipToolWatermark,
 
         // ── 工具栏悬浮提示：控件（tip.*）──
         TipBadgeMenu,
@@ -29,12 +30,26 @@ keys!(
         /// 「另存为」——与快捷键页的 `KeySave`（保存）区分。
         TipSave,
         TipQuickSave,
+        /// 水印透明度数值格（EDT-23）：说明滚轮可调。
+        TipWaterOpacity,
         /// 色块气泡（`{hex}`）。
         TipColorSwatch,
         /// 渐变色块气泡（`{from}` / `{to}`）。
         TipGradientSwatch,
         /// 圆角控制柄气泡。
         TipRadius,
+
+        // ── 水印第二行（EDT-23 / ADR 0051）──
+        /// 「文字」按钮。
+        WaterText,
+        /// 「图片」按钮。
+        WaterImage,
+        /// 「单个」按钮。
+        WaterSingle,
+        /// 「平铺」按钮。
+        WaterTile,
+        /// 「换图」按钮。
+        WaterPickImage,
 
         // ── 取消截图提示（overlay.cancel.*）──
         /// 鼠标右键的键名（提示里与 `Esc` 并列）。

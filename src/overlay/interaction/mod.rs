@@ -6,6 +6,7 @@
 //! 对象手柄与几何变换见 `objedit`；命中判定见 `pick`，绘制草稿见 `draft`，鼠标按下/移动/松开接线见 `mouse`。
 
 mod draft;
+mod draft_water;
 mod mouse;
 
 use super::geometry::SelRect;

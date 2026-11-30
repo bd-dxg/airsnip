@@ -16,6 +16,7 @@ mod style;
 pub(crate) mod text;
 mod tool;
 mod transform;
+pub(crate) mod water;
 
 pub use curve::{
     SEGMENTS as CURVE_SEGMENTS, dist_to_polyline, end_tangent, flatten, head_entry_t, point_at, polyline_len,
@@ -35,6 +36,7 @@ pub use tool::{
     FONT_SIZE_RANGE, Mode, Tool,
 };
 pub use transform::{ArrowEnd, scale_factors, snap_direction, square_corner};
+pub use water::{ALPHA_RANGE, ALPHA_STEP, DEFAULT_ALPHA, WaterContent, WaterKind};
 
 use std::sync::Arc;
 
@@ -140,7 +142,21 @@ pub enum Kind {
     /// 点列用 `Arc` 共享：撤销栈是整份对象列表的快照（`Document`），长笔画若独占
     /// 一份点列，100 层历史会让内存随笔画长度线性膨胀。共享后只有被编辑的那一笔深拷贝。
     Freehand { pts: Arc<Vec<Point>> },
+    /// EDT-23 水印：`a` / `b` 为**未旋转**的本地对角点，`angle` 绕框中心（弧度），
+    /// `alpha` 透明度，`tile` 平铺（固定 45°，忽略 `angle`）；内容见 `WaterContent`。
+    /// 框即尺寸：单个水印的文字按框高定字号（超宽自动缩），图片按比例贴合框。
+    /// 几何换算与旋转都在本地坐标里做（`editor::water`），只有脏区用旋转后 AABB。
+    Watermark {
+        a: Point,
+        b: Point,
+        angle: f32,
+        alpha: f32,
+        tile: bool,
+        content: Arc<WaterContent>,
+    },
 }
+
+/// 水印内容（EDT-23）：文字或图片。定义在 `editor::water`，此处转出。
 
 impl Kind {
     /// 直线箭头：控制点取起点→终点的 1/3、2/3 处（EDT-3 控制柄初始位置）。
@@ -165,7 +181,8 @@ impl Kind {
             | Kind::Number { .. }
             | Kind::Line { .. }
             | Kind::Ellipse { .. }
-            | Kind::Freehand { .. } => None,
+            | Kind::Freehand { .. }
+            | Kind::Watermark { .. } => None,
         }
     }
 
@@ -225,6 +242,11 @@ impl Kind {
             ),
             // EDT-14 椭圆：外接矩形外扩线宽一半
             Kind::Ellipse { a, b, .. } => Bounds::around(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y), half),
+            // EDT-23 水印：旋转后的 AABB（脏区 / 绘制裁剪用），内部再外扩 1px。
+            // 平铺时框水平（只有内容斜排），见 `water::frame_angle`。
+            Kind::Watermark { a, b, angle, tile, .. } => {
+                water::rotated_bounds(*a, *b, water::frame_angle(*angle, *tile))
+            }
             // EDT-15 手绘：点列包围盒外扩线宽一半
             Kind::Freehand { pts } => {
                 let mut x0 = f32::INFINITY;
@@ -487,6 +509,33 @@ mod tests {
         assert!(obj.hit(Point::new(120.0, 70.0), 3.0));
     }
 
+    /// EDT-23：旋转后的水印按**逆旋转**命中——旋转后 AABB 里的空白角落不算命中。
+    #[test]
+    fn rotated_watermark_hit_uses_local_rect() {
+        let obj = Object {
+            kind: Kind::Watermark {
+                a: Point::new(0.0, 0.0),
+                b: Point::new(100.0, 100.0),
+                angle: std::f32::consts::FRAC_PI_4,
+                alpha: 0.4,
+                tile: false,
+                content: std::sync::Arc::new(WaterContent::Text {
+                    text: std::sync::Arc::from("内测版"),
+                    font_family: std::sync::Arc::from(DEFAULT_FONT_FAMILY),
+                    bold: false,
+                    italic: false,
+                }),
+            },
+            style: Style::new([255, 0, 0, 255], 2.0),
+        };
+        // 中心：一定命中
+        assert!(obj.hit(Point::new(50.0, 50.0), 0.0));
+        // 本地 (95, 50) 旋转 45° 后的位置：仍在框内
+        assert!(obj.hit(Point::new(81.8, 81.8), 0.0));
+        // 旋转后 AABB 的角落：框外（逆旋转会落到 (50, -49)）
+        assert!(!obj.hit(Point::new(-20.0, -20.0), 0.0), "AABB 角落不应命中");
+    }
+
     #[test]
     fn tool_all_includes_text() {
         assert!(Tool::ALL.contains(&Tool::Text));
@@ -495,7 +544,8 @@ mod tests {
         assert!(Tool::ALL.contains(&Tool::Line));
         assert!(Tool::ALL.contains(&Tool::Ellipse));
         assert!(Tool::ALL.contains(&Tool::Freehand));
-        assert_eq!(Tool::ALL.len(), 10);
+        assert!(Tool::ALL.contains(&Tool::Watermark));
+        assert_eq!(Tool::ALL.len(), 11);
     }
 
     /// `settings::last_tool` 把 `Tool as u8` 当 `Tool::ALL` 的下标用（见 ADR 0030），
