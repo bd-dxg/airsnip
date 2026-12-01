@@ -53,7 +53,8 @@ pub(super) fn cancel_step(
 mod tests {
     use super::*;
 
-    /// 分层优先级：取色面板 > 线型下拉 > 徽标下拉 > 字体面板 > 文本输入 > （有标注？确认）> 退出。
+    /// 分层优先级：取色面板 > 线型下拉 > 徽标下拉 > 字体面板 > 文本输入 >
+    /// （有标注？确认）> 退出。
     #[test]
     fn cancel_step_recedes_layer_by_layer() {
         assert_eq!(cancel_step(true, true, true, true, true, true), CancelStep::ColorPanel);

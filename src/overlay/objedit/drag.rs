@@ -15,6 +15,11 @@ impl super::super::Overlay {
         };
         self.set_selected(Some(index));
         self.doc.begin();
+        // 旋转拖动期间用低分辨率预览（API 见 `render::watermark::set_low_res_preview`）：
+        // 旋转会改变整片内容朝向，脏区必然是整个选区，全分辨率每帧要秒级。
+        if handle == ObjHandle::Rotate {
+            crate::render::set_low_res_preview(true);
+        }
         self.obj_drag = Some(ObjDrag {
             index,
             handle,
@@ -88,8 +93,8 @@ impl super::super::Overlay {
                     obj.kind = orig.kind.clone();
                     obj.kind.set_corner(base + radius_delta(x - px, y - py));
                 }
-                // EDT-23 旋转手柄（见 `drag_water`）
-                ObjHandle::Rotate => super::drag_water::rotate(obj, &orig, x, y, shift),
+                // EDT-23 旋转手柄（见 `drag_water`）：按指针相对起点的角度增量旋转
+                ObjHandle::Rotate => super::drag_water::rotate(obj, &orig, px, py, x, y, shift),
                 // 八向缩放（Shift + 角手柄 = 等比）
                 _ => {
                     // EDT-23 水印沿本地轴缩放（见 `drag_water`）；其余对象走通用逻辑
@@ -127,6 +132,14 @@ impl super::super::Overlay {
         let Some(d) = self.obj_drag.take() else {
             return;
         };
+        // 退出低分辨率预览，并整片重绘一次拿回清椀的成品
+        if d.handle == ObjHandle::Rotate {
+            crate::render::set_low_res_preview(false);
+            if let Some(sel) = self.selection {
+                let pad = self.dirty_pad();
+                self.repaint(expand_rect(sel, pad));
+            }
+        }
         self.doc.commit(d.moved);
         if d.moved {
             self.repaint_toolbar();

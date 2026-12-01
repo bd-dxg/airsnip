@@ -124,10 +124,6 @@ pub fn run(
 
     let cancelled = unsafe { (*raw).cancelled };
     let viewport = unsafe { (*raw).viewport };
-    // EDT-23：把本会话的水印偏好（类型 / 文字 / 图片路径 / 透明度 / 平铺）交给主线程写回配置。
-    // 用静态槽而不是扩展 `OverlayResult`：结果枚举还被长截图视口选取复用，水印与它无关。
-    let prefs = unsafe { (*raw).water.prefs() };
-    crate::settings::water::water_store(prefs);
     recapture::unregister(hwnd);
     unsafe {
         let _ = Box::from_raw(raw);

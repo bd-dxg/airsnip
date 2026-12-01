@@ -108,7 +108,11 @@ impl super::Overlay {
         if self.text_row_visible() {
             SecondRow::Text
         } else if self.water_row_visible() {
-            SecondRow::Water
+            // `tiled` 进入行型：单个水印没有间距滑杆，第二行宽度不同，
+            // 切单个 / 平铺时 `bar_stale` 靠它重建布局
+            SecondRow::Water {
+                tiled: self.water_row().1,
+            }
         } else {
             SecondRow::None
         }
@@ -158,6 +162,16 @@ impl super::Overlay {
 
     /// 应用字体变更（EDT-4）：输入态 / 选中文本对象 / 默认值。
     pub(super) fn apply_font(&mut self, change: FontChange) {
+        // EDT-23：水印输入态的字号 − / + 专用——水印字号是「框高 × 0.8 × 系数」，
+        // 不是 `edit.font_size`（提交时按框重算），而且 10~96 的字号区间装不下水印的尺寸。
+        // 这里直接缩放水印框 / 调系数（见 `water_edit::scale_water_text`）。
+        if let FontChange::Size(v) = &change
+            && self.text_edit.as_ref().is_some_and(|e| e.water)
+        {
+            let cur = self.text_edit.as_ref().map(|e| e.font_size).unwrap_or(0.0);
+            self.scale_water_text(*v > cur);
+            return;
+        }
         // 1) 正在输入：改输入态，立即重绘
         if self.text_edit.is_some() {
             let changed = match self.text_edit.as_mut() {
@@ -295,8 +309,16 @@ mod tests {
         );
         // EDT-23：文本行 ⇄ 水印行也要重建（控件不同、宽度不同）
         assert!(
-            bar_stale(Some(SecondRow::Text), SecondRow::Water),
+            bar_stale(Some(SecondRow::Text), SecondRow::Water { tiled: true }),
             "文本行切水印行：重建"
+        );
+        // 单个 ⇄ 平铺：间距滑杆出现 / 消失，第二行宽度变了，同样要重建
+        assert!(
+            bar_stale(
+                Some(SecondRow::Water { tiled: true }),
+                SecondRow::Water { tiled: false }
+            ),
+            "平铺切单个：重建"
         );
     }
 

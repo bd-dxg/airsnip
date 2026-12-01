@@ -15,15 +15,13 @@ pub(in crate::overlay) const ROTATE_GRIP_RADIUS: f32 = 6.0;
 /// 命中、缩放、绘制都在**本地坐标**里做：旋转后的框不能拿 AABB 摆手柄（会歪）。
 pub(in crate::overlay) struct WaterFrame {
     pub bounds: Bounds,
-    /// **框**的角度（平铺恒 0，内容角度才决定斜排）——命中 / 八向手柄 / 缩放用。
+    /// **框**的角度（平铺恒 0，内容角度才决定斜排）——命中 / 八向手柄 / 缩放 / 手柄位置用。
     pub angle: f32,
-    /// **内容**角度（单个 = 框角；平铺 = 阵列方向）：旋转手柄位置与拖动手柄改的值用它。
-    pub content_angle: f32,
     pub center: Point,
 }
 
 /// 取水印的本地框；非水印返回 `None`。
-/// `angle` 是**框**的角度（平铺为 0），`content_angle` 是内容角度（平铺 = 阵列方向）。
+/// `angle` 是**框**的角度（平铺为 0，阵列方向另存于对象 `angle`）。
 pub(in crate::overlay) fn water_frame(obj: &Object) -> Option<WaterFrame> {
     let Kind::Watermark { a, b, angle, tile, .. } = &obj.kind else {
         return None;
@@ -32,24 +30,20 @@ pub(in crate::overlay) fn water_frame(obj: &Object) -> Option<WaterFrame> {
     Some(WaterFrame {
         bounds: Bounds { x0, y0, x1, y1 },
         angle: crate::editor::water::frame_angle(*angle, *tile),
-        content_angle: *angle,
         center: crate::editor::water::center(*a, *b),
     })
 }
 
-/// 水印是否平铺（框保持水平，但**支持旋转**内容方向，见 ADR 0051 修订）。
-pub(in crate::overlay) fn water_tiled(obj: &Object) -> bool {
-    matches!(obj.kind, Kind::Watermark { tile: true, .. })
-}
-
-/// 旋转手柄的世界坐标：框顶边中点外推 `ROTATE_GRIP_BASE`，再随**内容角**旋转。
-/// 平铺时框水平、但手柄跟着内容方向走，拖到正上方 = 0°、斜 45° = 斜排。
+/// 旋转手柄的世界坐标：框顶边中点外推 `ROTATE_GRIP_BASE`，再随**框角**旋转。
+/// **平铺用框角（恒 0）**：阵列方向可以是任意角度，手柄如果跟着内容方向转，
+/// 铺满整个选区时它会掉进图里（用户反馈「找不到 / 没法旋转」）。
+/// 旋转本身是增量语义（见 `drag_water::rotate`），手柄固定在框外不影响手感。
 pub(in crate::overlay) fn rotate_handle_point(wf: &WaterFrame, ui: Ui) -> (f32, f32) {
     let local = Point::new(
         (wf.bounds.x0 + wf.bounds.x1) * 0.5,
         wf.bounds.y0 - ui.f(crate::editor::water::ROTATE_GRIP_BASE),
     );
-    let p = crate::editor::water::rotate_about(local, wf.center, wf.content_angle);
+    let p = crate::editor::water::rotate_about(local, wf.center, wf.angle);
     (p.x, p.y)
 }
 
@@ -128,6 +122,8 @@ mod tests {
                     bold: false,
                     italic: false,
                 }),
+                tune: crate::editor::water::DEFAULT_TUNE,
+                gap: crate::editor::water::TILE_GAP,
             },
             style: Style::new([255, 0, 0, 255], 2.0),
         }

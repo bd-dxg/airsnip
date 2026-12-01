@@ -43,7 +43,6 @@ impl Overlay {
             ui_scale,
             line_style,
             badge_mark,
-            water,
             pin_edit,
         } = opts;
         let (w, h) = (capture.width, capture.height);
@@ -163,12 +162,13 @@ impl Overlay {
             number_font_size: editor::DEFAULT_NUMBER_FONT_SIZE,
             badge_mark,
             badge_menu: None,
-            water: super::water::WaterState::from_prefs(water),
+            water: super::water::WaterState::default(),
             font_family: std::sync::Arc::from(editor::DEFAULT_FONT_FAMILY),
             bold: false,
             italic: false,
             font_list: None,
             color_panel: None,
+            water_drag: None,
             color_edit: false,
             color_edit_before: None,
             filled: false,

@@ -5,7 +5,6 @@ pub mod hotkey;
 pub mod panel;
 pub mod quick_save;
 pub mod toolbar;
-pub mod water;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -15,7 +14,6 @@ use crate::i18n::{LangPref, SettingsKey as K};
 pub use hotkey::{HotkeyConfig, ToolKeys, UNBOUND};
 pub use quick_save::{ExistingFile, QuickSaveConfig, SaveFormat};
 pub use toolbar::{GroupState, ToolbarConfig, ToolbarGroup, ToolbarSlot};
-pub use water::WaterPrefs;
 
 /// 双击选区空白的动作（ADR 0036，设置面板「通用」页）。
 /// 默认复制（= 加这个开关之前的行为）。
@@ -245,10 +243,6 @@ pub struct Config {
     pub auto_check_update: bool,
     /// 用户选择「跳过此版本」的版本号（SYS-7）。
     pub skipped_version: Option<String>,
-    /// 水印偏好（EDT-23，ADR 0051）：类型 / 文字 / 图片路径 / 透明度 / 平铺。
-    /// 属于「上次怎么用就怎么用」的操作记忆，不进设置面板。
-    #[serde(default)]
-    pub water: WaterPrefs,
 }
 
 impl Default for Config {
@@ -279,7 +273,6 @@ impl Default for Config {
             longshot_max_height: 30000,
             auto_check_update: true,
             skipped_version: None,
-            water: WaterPrefs::default(),
         }
     }
 }
@@ -312,8 +305,6 @@ impl Config {
         cfg.quick_save.migrate();
         // 迁移（EDT-19）：颜色组缩到 2 纯色 + 1 渐变，清掉指向旧色块的隐藏键
         cfg.toolbar.migrate_swatch_keys();
-        // 水印（EDT-23）：透明度夹到合法范围、图片模式但没路径时退回文字
-        cfg.water = cfg.water.sanitized();
         cfg
     }
 

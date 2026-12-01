@@ -13,7 +13,7 @@ use super::super::shape::rounded_path;
 use super::super::ui::Ui;
 use super::{
     ObjHandle, WaterFrame, frame_of, handle_point, radius_handle_point, rotate_handle_point, water_frame,
-    water_handle_points, water_tiled,
+    water_handle_points,
 };
 
 /// 手柄边长基准值（物理像素）。
@@ -43,7 +43,7 @@ pub(in crate::overlay) fn draw_frame(pixmap: &mut Pixmap, obj: &Object, ui: Ui) 
     }
     // EDT-23 水印：包围框与八向手柄跟着角度转，顶边外上方多一个旋转手柄
     if let Some(wf) = water_frame(obj) {
-        draw_water_frame(pixmap, &wf, water_tiled(obj), ui);
+        draw_water_frame(pixmap, &wf, ui);
         return;
     }
     let f = frame_of(obj);
@@ -94,7 +94,7 @@ pub(in crate::overlay) fn draw_frame(pixmap: &mut Pixmap, obj: &Object, ui: Ui) 
 /// 水印的选中框（EDT-23）：虚线框 + 八个缩放手柄，外加一个旋转手柄。
 /// 单个水印：框与手柄都跟着对象角度转；平铺：**框保持水平**（区域），
 /// 而旋转手柄随内容方向转（拖它改阵列方向）。
-fn draw_water_frame(pixmap: &mut Pixmap, wf: &WaterFrame, _tiled: bool, ui: Ui) {
+fn draw_water_frame(pixmap: &mut Pixmap, wf: &WaterFrame, ui: Ui) {
     use crate::editor::water;
     let b = wf.bounds;
     let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)]
@@ -125,20 +125,29 @@ fn draw_water_frame(pixmap: &mut Pixmap, wf: &WaterFrame, _tiled: bool, ui: Ui) 
 
     // 旋转手柄：图形直接坐在框顶边上方，**不画引出线**（用户要求去掉那根竖线，
     // 靠 `ROTATE_GRIP_BASE` 把距离拉近到一眼看得出归属）。
+    // 图形本身也按框角旋转：位置转了、图形不转的话，斜框上的手柄会像个歪掉的路标。
     let (hx, hy) = rotate_handle_point(wf, ui);
-    rotate_glyph(pixmap, Point::new(hx, hy), ui);
+    rotate_glyph(pixmap, Point::new(hx, hy), wf.angle, ui);
 }
 
 /// 旋转手柄图形（EDT-23）：**只画顶部 100° 的圆弧**（从 220° 到 320°，屏幕坐标 y 向下，
 /// 270° 为正上方）+ 弧两端各一个向外指的箭头 = 「可旋转」。
 /// 画整圈圆环看着像另一个圆角控制柄，用户要求只留顶上一段。
 /// 白色打底 + 主题蓝：深色与浅色截图上都看得清，与方柄的「白底蓝框」同一套观感。
-fn rotate_glyph(pixmap: &mut Pixmap, c: Point, ui: Ui) {
+/// `angle` 是**框的角度**：图形先在本地坐标（顶部圆弧朝框外）里画，再整体绕手柄中心旋转，
+/// 否则框转到 45° 时手柄仍然固定朝上（用户反馈「框旋转时旋转柄的角度一直没变」）。
+fn rotate_glyph(pixmap: &mut Pixmap, c: Point, angle: f32, ui: Ui) {
     use super::water::ROTATE_GRIP_RADIUS;
     let r = ui.f(ROTATE_GRIP_RADIUS);
+    let origin = Point::new(0.0, 0.0);
+    // 本地坐标 → 屏幕：先绕原点旋转框角，再平移到手柄中心
+    let to_screen = |p: Point| {
+        let q = crate::editor::water::rotate_about(p, origin, angle);
+        Point::new(c.x + q.x, c.y + q.y)
+    };
     // 只取顶部 100°：两端分别落在左上、右上，弧顶在正上方
     let (a0, a1) = (220f32.to_radians(), 320f32.to_radians());
-    let at = |t: f32| Point::new(c.x + r * t.cos(), c.y + r * t.sin());
+    let at = |t: f32| to_screen(Point::new(r * t.cos(), r * t.sin()));
     let mut arc = PathBuilder::new();
     let steps = 14;
     for i in 0..=steps {
@@ -150,10 +159,11 @@ fn rotate_glyph(pixmap: &mut Pixmap, c: Point, ui: Ui) {
         }
     }
     // 两端箭头：沿弧的切线**向外**（左端往下左、右端往下右）= 双向旋转
+    // 方向向量只旋转、不平移
     let mut heads = PathBuilder::new();
     for (t, m) in [(a0, -1.0f32), (a1, 1.0f32)] {
         let p = at(t);
-        let dir = Point::new(-t.sin() * m, t.cos() * m);
+        let dir = crate::editor::water::rotate_about(Point::new(-t.sin() * m, t.cos() * m), origin, angle);
         let (len, half) = (r * 0.5, r * 0.28);
         let tip = Point::new(p.x + dir.x * len, p.y + dir.y * len);
         let base = Point::new(p.x - dir.x * len * 0.4, p.y - dir.y * len * 0.4);
@@ -256,6 +266,8 @@ mod tests {
                     bold: false,
                     italic: false,
                 }),
+                tune: crate::editor::water::DEFAULT_TUNE,
+                gap: crate::editor::water::TILE_GAP,
             },
             style: Style::new([255, 0, 0, 255], 2.0),
         }
@@ -297,12 +309,56 @@ mod tests {
             }
             assert!(accent > 8, "旋转手柄应有主题蓝笔画（angle={angle}）：{accent}");
             assert!(white > 8, "旋转手柄应有白色描边（angle={angle}）：{white}");
-            // 只画顶部：手柄中心与正下方都不应有主题蓝（否则又画成了整圈 / 实心圆点）
-            for (dx, dy) in [(0, 0), (0, r), (-r, r), (r, r)] {
-                let c = ink(&pm, hx + dx, hy + dy).unwrap_or([0, 0, 0, 255]);
-                assert!(c[2] < 150 || c[0] > 120, "手柄下半部不应有圆弧：({dx},{dy}) = {c:?}");
+            // 只画顶部：手柄中心与**本地下方**都不应有主题蓝（否则又画成了整圈 / 实心圆点）。
+            // 检查点要跟着框角转：图形本身已经按角旋转了。
+            let rot = |dx: f32, dy: f32| {
+                let p = crate::editor::water::rotate_about(Point::new(dx, dy), Point::new(0.0, 0.0), angle);
+                (p.x.round() as i32, p.y.round() as i32)
+            };
+            let rf = r as f32;
+            for (dx, dy) in [(0.0, 0.0), (0.0, rf), (-rf, rf), (rf, rf)] {
+                let (rx, ry) = rot(dx, dy);
+                let c = ink(&pm, hx + rx, hy + ry).unwrap_or([0, 0, 0, 255]);
+                assert!(c[2] < 150 || c[0] > 120, "手柄下半部不应有圆弧：{c:?}")
             }
         }
+    }
+
+    /// 框转了，**手柄图形本身**也要跟着转（不是只转位置）：
+    /// 0° 时圆弧朝上，顺时针 90° 后圆弧朝右。
+    #[test]
+    fn rotate_grip_glyph_follows_frame_angle() {
+        let ui = Ui::from_dpi(96);
+        // 主题蓝笔画的重心（相对手柄圆心）
+        let centroid = |angle: f32| {
+            let mut pm = Pixmap::new(320, 240).unwrap();
+            pm.fill(tiny_skia::Color::from_rgba8(0, 0, 0, 255));
+            let obj = water(angle, false);
+            draw_frame(&mut pm, &obj, ui);
+            let wf = water_frame(&obj).unwrap();
+            let (hx, hy) = rotate_handle_point(&wf, ui);
+            let (hx, hy) = (hx.round() as i32, hy.round() as i32);
+            let r = ui.f(super::super::water::ROTATE_GRIP_RADIUS) as i32 + 2;
+            let (mut n, mut sx, mut sy) = (0.0f32, 0.0f32, 0.0f32);
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    if let Some([cr, _, cb, _]) = ink(&pm, hx + dx, hy + dy)
+                        && cb > 180
+                        && cr < 120
+                    {
+                        n += 1.0;
+                        sx += dx as f32;
+                        sy += dy as f32;
+                    }
+                }
+            }
+            assert!(n > 8.0, "应有主题蓝笔画：{n}");
+            (sx / n, sy / n)
+        };
+        let (ux, uy) = centroid(0.0);
+        assert!(uy < -0.5 && ux.abs() < 1.5, "0° 时圆弧应在上方：({ux},{uy})");
+        let (rx, ry) = centroid(std::f32::consts::FRAC_PI_2);
+        assert!(rx > 0.5 && ry.abs() < 1.5, "90° 时圆弧应转到右侧：({rx},{ry})");
     }
 
     /// 人眼核对用（`#[ignore]`）：把选中框 + 八向手柄 + 旋转手柄画到 PNG，

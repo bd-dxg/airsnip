@@ -144,6 +144,10 @@ impl super::Overlay {
         {
             return Shape::Arrow;
         }
+        // 水印滑杆拖动中同样保持箭头（拖出工具栏也不闪回十字）
+        if self.water_drag.is_some() {
+            return Shape::Arrow;
+        }
         // 取色拖动中即使移出面板也保持箭头，避免拖出边界时闪回十字
         if self.color_panel.as_ref().is_some_and(|p| p.dragging()) {
             return Shape::Arrow;

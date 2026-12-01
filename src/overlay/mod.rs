@@ -47,6 +47,7 @@ pub(crate) mod ui;
 mod uia;
 mod water;
 mod water_edit;
+mod water_slider;
 mod wheel;
 mod wndproc;
 
@@ -126,7 +127,7 @@ pub struct Overlay {
     cancel_hint: Option<cancel_hint::CancelHint>,
     /// 贴图键（覆盖层内按下贴选区，默认 F3；设置面板可改，ADR 0019）。
     pin_key: u32,
-    /// 水印运行时状态（EDT-23 / ADR 0051）：类型 / 文字 / 图片路径 / 透明度 / 平铺。
+    /// 水印状态（EDT-23）：**不跨截图记忆**，每次都是初始值（见 `water::WaterState::default`）。
     water: water::WaterState,
     /// 保存偏好（OUT-2）：文件名模板、上次格式与上次目录。
     save: crate::settings::SavePrefs,
@@ -164,6 +165,8 @@ pub struct Overlay {
     font_list: Option<toolbar::fontlist::FontPanel>,
     /// 展开中的取色面板（EDT-7，issue #73；双击色块打开）。
     color_panel: Option<toolbar::colorpanel::ColorPanel>,
+    /// 拖动中的水印滑杆（EDT-23）：透明度 / 间距，松手归档为一步撤销。
+    water_drag: Option<water_slider::Drag>,
     /// 取色拖动中是否已为选中对象开启撤销快照（按下时 `doc.begin`，松手归档，issue #73）。
     color_edit: bool,
     /// 取色拖动开始时选中对象的颜色（判断松手时是否真的变化）。

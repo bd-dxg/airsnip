@@ -33,10 +33,22 @@ pub const ALPHA_RANGE: (f32, f32) = (0.05, 1.0);
 pub const ALPHA_STEP: f32 = 0.05;
 /// 平铺固定角度（45°）：平铺忽略对象自身角度（ADR 0051）。
 pub const TILE_ANGLE: f32 = std::f32::consts::FRAC_PI_4;
-/// 平铺间距系数：相邻内容中心之间的距离 = 内容尺寸 × 它。
-pub const TILE_GAP: f32 = 1.6;
-/// 平铺行数：框高被均分成这么多行，内容高度 = 框高 / 它。
-pub const TILE_ROWS: f32 = 4.0;
+/// 平铺间距系数（默认）：相邻内容中心之间的距离 = 内容尺寸 × 它。
+/// 1.25 = 块与块之间留 1/4 块的呼吸位；再大就从「铺满」变成「零星几块」（用户反馈）。
+/// 实际用值存在对象上（`Kind::Watermark::gap`），这里只是默认值与取值范围。
+pub const TILE_GAP: f32 = 1.25;
+/// 间距可调范围：1.0 会紧贴在一起（斜排文字会粘成一片），3.0 已经很疏。
+pub const TILE_GAP_RANGE: (f32, f32) = (1.0, 3.0);
+/// 平铺行数：框高被均分成这么多行，内容高度 = 框高 / 它。**这是 1.0 字号系数的基准**。
+pub const TILE_ROWS: f32 = 5.0;
+/// 字号系数默认值（= 每片 5 行）。
+pub const DEFAULT_TUNE: f32 = 1.0;
+/// 字号系数可调范围：低于 0.1 字已经小到看不清、高于 2.5 一个块就盖满整个框。
+/// 下限从 0.4 降到 0.1 是用户反馈「最小字号还是很大」：平铺字号 = 框高/5×0.8×系数，
+/// 4K 全屏框在 0.4 时是 138px，根本没法当「底纹」用。
+pub const TUNE_RANGE: (f32, f32) = (0.1, 2.5);
+/// 滚轮的字号步进（相对值，单个与平铺共用）：用户要求**无级**，不再按「一片排几行」跳档。
+pub const TUNE_STEP: f32 = 0.05;
 /// 平铺内容的**最小字号 / 最小图片高度**（物理像素）：框很小时按比例算出来只有几像素，
 /// 会糊成一团黑，宁可少铺几行也要看得清。
 pub const TILE_MIN_SIZE: f32 = 14.0;
@@ -49,8 +61,6 @@ pub const ROTATE_GRIP_BASE: f32 = 14.0;
 pub const ANGLE_SNAP: f32 = std::f32::consts::PI / 12.0;
 
 /// 水印内容类型（EDT-23）：工具栏第二行两个切换格子。
-/// **手写 serde**：旧配置 / 手改配置里出现未知值时不能报错——
-/// `Config::load` 的兜底是整份回退默认，一个字段写错会让用户全部设置丢失（ADR 0047 踩过）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum WaterKind {
     /// 文字水印（默认）：截图时直接打字，框即尺寸。
@@ -58,25 +68,6 @@ pub enum WaterKind {
     Text,
     /// 图片水印：选本地 PNG / JPG / WebP 文件。
     Image,
-}
-
-impl serde::Serialize for WaterKind {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(match self {
-            WaterKind::Text => "text",
-            WaterKind::Image => "image",
-        })
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for WaterKind {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(d)?;
-        Ok(match s.as_str() {
-            "image" => WaterKind::Image,
-            _ => WaterKind::Text,
-        })
-    }
 }
 
 /// 本地矩形（`a` / `b` 顺序无关）。
@@ -100,6 +91,56 @@ pub fn default_angle(tile: bool) -> f32 {
 /// 把 45° 也施加到框上会让用户拖出一个斜框、手柄也跟着转，而平铺根本不提供旋转。
 pub fn frame_angle(angle: f32, tile: bool) -> f32 {
     if tile { 0.0 } else { angle }
+}
+
+/// 水印滚轮（单个与平铺同一套）：按比例步进并夹在 `TUNE_RANGE` 内。
+/// **平铺也不再跳档**：用户反馈「一片排几行」的档位太粗，要求字号无级可调。
+pub fn step_tune(tune: f32, up: bool, ctrl: bool) -> f32 {
+    let step = TUNE_STEP * if ctrl { 3.0 } else { 1.0 };
+    let k = if up { 1.0 + step } else { 1.0 / (1.0 + step) };
+    (tune * k).clamp(TUNE_RANGE.0, TUNE_RANGE.1)
+}
+
+/// 间距的夹紧。
+pub fn clamp_gap(gap: f32) -> f32 {
+    gap.clamp(TILE_GAP_RANGE.0, TILE_GAP_RANGE.1)
+}
+
+/// 把框整体平移回 `area`（x, y, w, h）内，只平移不缩放。
+/// 放大字号的框很容易顶出选区、跑到暗化区里，文字跟着走就更难认了。
+pub fn clamp_box(a: Point, b: Point, area: (f32, f32, f32, f32)) -> (Point, Point) {
+    let (x0, x1) = (a.x.min(b.x), a.x.max(b.x));
+    let (y0, y1) = (a.y.min(b.y), a.y.max(b.y));
+    let (ax, ay, aw, ah) = area;
+    let (ar, ab) = (ax + aw, ay + ah);
+    let dx = if x0 < ax {
+        ax - x0
+    } else if x1 > ar {
+        ar - x1
+    } else {
+        0.0
+    };
+    let dy = if y0 < ay {
+        ay - y0
+    } else if y1 > ab {
+        ab - y1
+    } else {
+        0.0
+    };
+    (Point::new(a.x + dx, a.y + dy), Point::new(b.x + dx, b.y + dy))
+}
+
+/// 单个水印框绕中心等比缩放 10%（滚轮与第二行字号 −/+ 共用）。
+/// 小于 12px 边长时返回 `None`（再缩就只剩一个点）。
+pub fn scale_box(a: Point, b: Point, up: bool) -> Option<(Point, Point)> {
+    let k = if up { 1.1 } else { 1.0 / 1.1 };
+    let c = center(a, b);
+    let s = |p: Point| Point::new(c.x + (p.x - c.x) * k, c.y + (p.y - c.y) * k);
+    let (na, nb) = (s(a), s(b));
+    if (nb.x - na.x).abs() < 12.0 || (nb.y - na.y).abs() < 12.0 {
+        return None;
+    }
+    Some((na, nb))
 }
 
 /// 绕 `c` 旋转 `angle` 弧度（顺时针，y 轴向下）。
@@ -183,6 +224,19 @@ pub fn fit_aspect(a: Point, end: Point, aspect: Option<f32>) -> Point {
     Point::new(a.x + fw * dx.signum(), a.y + fh * dy.signum())
 }
 
+/// 平铺水印的框：**直接取整个截图选区**（用户反馈：既然选了平铺，就该铺满框选区域）。
+/// 之后仍可拖手柄改小 / 平移，行为与单个水印完全一致。
+pub fn tile_box(sel: Option<(i32, i32, i32, i32)>) -> (Point, Point) {
+    match sel {
+        Some((x, y, w, h)) => (
+            Point::new(x as f32, y as f32),
+            Point::new((x + w) as f32, (y + h) as f32),
+        ),
+        // 没有选区（理论上进不来）时给一个能看见的兜底框
+        None => (Point::new(0.0, 0.0), Point::new(320.0, 160.0)),
+    }
+}
+
 /// 单击（未拖动）时的默认水印框：选区宽度的 1/4、按比例居中在按下点附近。
 /// 没有选区时给一个 120 × 60 的兜底框。
 pub fn default_box(dir: Point, sel: Option<(i32, i32, i32, i32)>) -> (Point, Point) {
@@ -226,6 +280,37 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 0.01
+    }
+
+    /// 单个水印框绕中心等比缩放 10%（滚轮与字号 −/+ 共用）：12px 边长是下限。
+    #[test]
+    fn scale_box_keeps_center_and_stops_at_minimum() {
+        let (a, b) = (Point::new(100.0, 100.0), Point::new(300.0, 200.0));
+        let (na, nb) = scale_box(a, b, true).expect("应能放大");
+        assert!((nb.x - na.x - 220.0).abs() < 0.1, "宽度 ×1.1：{na:?} {nb:?}");
+        assert!((nb.y - na.y - 110.0).abs() < 0.1, "高度 ×1.1");
+        assert!(((na.x + nb.x) * 0.5 - 200.0).abs() < 0.1, "中心不应变");
+        assert!(((na.y + nb.y) * 0.5 - 150.0).abs() < 0.1, "中心不应变");
+        assert!(
+            scale_box(Point::new(0.0, 0.0), Point::new(20.0, 10.0), false).is_none(),
+            "已到最小尺寸应拒绝"
+        );
+    }
+
+    /// 把框整体平移回 `area`（x, y, w, h）内，只平移不缩放：放大字号时容易顶出选区。
+    #[test]
+    fn clamp_box_keeps_the_box_inside_area() {
+        let (a, b) = clamp_box(
+            Point::new(-50.0, 10.0),
+            Point::new(50.0, 90.0),
+            (0.0, 0.0, 200.0, 100.0),
+        );
+        assert!(a.x >= 0.0 && a.x < b.x, "应右移到选区左边：{a:?} {b:?}");
+        // 本来就在里面：不动
+        let p = Point::new(10.0, 10.0);
+        let q = Point::new(30.0, 30.0);
+        let (na, nb) = clamp_box(p, q, (0.0, 0.0, 200.0, 100.0));
+        assert!(na == p && nb == q);
     }
 
     /// 旋转 90° 后包围盒应交换宽高（旋转后 AABB 供脏区使用）。
@@ -272,6 +357,17 @@ mod tests {
         // 没有图片可用时退回自由拉伸
         let free = fit_aspect(a, Point::new(100.0, 20.0), None);
         assert!(close(free.x, 100.0) && close(free.y, 20.0));
+    }
+
+    /// 平铺的框就是整个选区：拖不拖都一样，且正好贴着选区四条边。
+    #[test]
+    fn tile_box_covers_whole_selection() {
+        let (a, b) = tile_box(Some((120, 80, 900, 500)));
+        assert!(close(a.x, 120.0) && close(a.y, 80.0), "{a:?}");
+        assert!(close(b.x, 1020.0) && close(b.y, 580.0), "{b:?}");
+        // 无选区时给兜底尺寸，不 panic
+        let (a3, b3) = tile_box(None);
+        assert!(close(b3.x - a3.x, 320.0) && close(b3.y - a3.y, 160.0));
     }
 
     /// 单击默认框：宽约选区 1/4，且整框夹在选区内。

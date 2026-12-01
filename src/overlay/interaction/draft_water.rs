@@ -9,40 +9,60 @@ use crate::editor::{Kind, Object, Point, WaterContent};
 use super::super::geometry::SelRect;
 
 /// 开始拖框：水印起点（`a` = `b` = 按下点）。内容由调用方从运行时记忆取得。
-pub(super) fn start(content: WaterContent, alpha: f32, tile: bool, p: Point) -> Kind {
+/// **平铺时框直接就是整个选区**（用户反馈：选了平铺就该铺满框选区域），按下点不参与定尺寸。
+/// `tune` / `gap` 是运行时的字号与间距偏好（跨截图记忆）。
+pub(super) fn start(
+    content: WaterContent,
+    alpha: f32,
+    tile: bool,
+    tune: f32,
+    gap: f32,
+    p: Point,
+    sel: Option<SelRect>,
+) -> Kind {
+    let (a, b) = if tile {
+        crate::editor::water::tile_box(sel.map(|s| (s.x, s.y, s.w, s.h)))
+    } else {
+        (p, p)
+    };
     Kind::Watermark {
-        a: p,
-        b: p,
+        a,
+        b,
         // 平铺默认 45° 斜排，单个水平；之后由旋转手柄改
         angle: crate::editor::water::default_angle(tile),
         alpha,
         tile,
+        tune,
+        gap,
         content: Arc::new(content),
     }
 }
 
 /// 拖动中：更新对角点。**单个图片水印保持原图宽高比**（平铺不限制，阵列自己成比例）。
+/// **平铺的框不跟鼠标走**：框已定为整个选区，拖与不拖结果一样（要改小靠手柄）。
 pub(super) fn update(draft: &Kind, end: Point) -> Option<Kind> {
     let Kind::Watermark {
         a,
         angle,
         alpha,
         tile,
+        tune,
+        gap,
         content,
         ..
     } = draft
     else {
         return None;
     };
-    let end = if !*tile {
-        match content.as_ref() {
-            WaterContent::Image { path } => {
-                crate::editor::water::fit_aspect(*a, end, crate::render::image_asset::aspect(path))
-            }
-            WaterContent::Text { .. } => end,
+    if *tile {
+        // 框恒为整个选区：原地返回（不克隆）
+        return None;
+    }
+    let end = match content.as_ref() {
+        WaterContent::Image { path } => {
+            crate::editor::water::fit_aspect(*a, end, crate::render::image_asset::aspect(path))
         }
-    } else {
-        end
+        WaterContent::Text { .. } => end,
     };
     Some(Kind::Watermark {
         a: *a,
@@ -50,6 +70,8 @@ pub(super) fn update(draft: &Kind, end: Point) -> Option<Kind> {
         angle: *angle,
         alpha: *alpha,
         tile: *tile,
+        tune: *tune,
+        gap: *gap,
         content: content.clone(),
     })
 }
@@ -71,12 +93,14 @@ pub(super) fn expand_point(draft: &mut Object, sel: Option<SelRect>) {
     }
 }
 
-/// 提交后是否需要立刻进文字输入：文字水印且内容还是空的。
-pub(super) fn needs_text(obj: &Object) -> bool {
+/// 提交后是否要立刻进文字输入：**只要是文字水印就进**（用户反馈：
+/// 「自动沿用了上次的文字、没法编辑」——只有空内容才弹输入框的话，
+/// 第二张截图开始就再也看不到输入框了）。输入框预填上次内容并全选，
+/// 直接打字就是新内容，回车则沿用旧的。
+pub(super) fn wants_text_input(obj: &Object) -> bool {
     matches!(
         &obj.kind,
-        Kind::Watermark { content, .. }
-            if matches!(content.as_ref(), WaterContent::Text { text, .. } if text.is_empty())
+        Kind::Watermark { content, .. } if matches!(content.as_ref(), WaterContent::Text { .. })
     )
 }
 
@@ -105,7 +129,80 @@ mod tests {
                 bold: false,
                 italic: false,
             }),
+            tune: crate::editor::water::DEFAULT_TUNE,
+            gap: crate::editor::water::TILE_GAP,
         }
+    }
+
+    /// 平铺水印的框 = 整个选区，且**拖动不改尺寸**（用户反馈：选了平铺就该铺满框选区域）。
+    #[test]
+    fn tiled_draft_covers_selection_and_ignores_drag() {
+        let sel = SelRect {
+            x: 40,
+            y: 60,
+            w: 800,
+            h: 500,
+        };
+        let kind = start(
+            WaterContent::Text {
+                text: Arc::from("内测版"),
+                font_family: Arc::from("Microsoft YaHei UI"),
+                bold: false,
+                italic: false,
+            },
+            0.4,
+            true,
+            crate::editor::water::DEFAULT_TUNE,
+            crate::editor::water::TILE_GAP,
+            Point::new(300.0, 300.0),
+            Some(sel),
+        );
+        let Kind::Watermark { a, b, angle, .. } = &kind else {
+            panic!()
+        };
+        assert!(
+            (a.x - 40.0).abs() < 0.01 && (a.y - 60.0).abs() < 0.01,
+            "平铺起点应为选区左上：{a:?}"
+        );
+        assert!(
+            (b.x - 840.0).abs() < 0.01 && (b.y - 560.0).abs() < 0.01,
+            "平铺终点应为选区右下：{b:?}"
+        );
+        assert!((angle - crate::editor::water::TILE_ANGLE).abs() < 1e-6, "默认 45°");
+        // 拖动不缩框：返回 None（调用方原地不动）
+        assert!(
+            update(&kind, Point::new(500.0, 400.0)).is_none(),
+            "平铺不应跟鼠标改尺寸"
+        );
+    }
+
+    /// 单个水印仍从按下点拖起（不受上面的改动影响）。
+    #[test]
+    fn single_draft_starts_from_press_point() {
+        let kind = start(
+            WaterContent::Text {
+                text: Arc::from("x"),
+                font_family: Arc::from("Microsoft YaHei UI"),
+                bold: false,
+                italic: false,
+            },
+            0.4,
+            false,
+            crate::editor::water::DEFAULT_TUNE,
+            crate::editor::water::TILE_GAP,
+            Point::new(70.0, 80.0),
+            Some(SelRect {
+                x: 0,
+                y: 0,
+                w: 400,
+                h: 300,
+            }),
+        );
+        let Kind::Watermark { a, b, .. } = &kind else { panic!() };
+        assert!((a.x - 70.0).abs() < 0.01 && (b.y - 80.0).abs() < 0.01, "{a:?} {b:?}");
+        let out = update(&kind, Point::new(300.0, 200.0)).expect("单个应跟随拖动");
+        let Kind::Watermark { b, .. } = out else { panic!() };
+        assert!((b.x - 300.0).abs() < 0.01 && (b.y - 200.0).abs() < 0.01);
     }
 
     /// 单击补默认尺寸：框变成「选区宽 1/4」，且不被当成误触丢弃。
@@ -156,11 +253,11 @@ mod tests {
         assert!(matches!(rect.kind, Kind::Rect { .. }));
     }
 
-    /// 只有「空的文字水印」才需要提交后进输入；有文字 / 图片水印都不进。
+    /// 只有**图片水印**不进输入；文字水印（哪怕已有记忆内容）都要弹输入框。
     #[test]
-    fn needs_text_only_for_empty_text_watermark() {
-        assert!(needs_text(&obj(text_wm(""))));
-        assert!(!needs_text(&obj(text_wm("内测版"))));
+    fn wants_text_input_for_every_text_watermark() {
+        assert!(wants_text_input(&obj(text_wm(""))));
+        assert!(wants_text_input(&obj(text_wm("内测版"))), "沿用上次文字也要能改");
         let image = Kind::Watermark {
             a: Point::new(0.0, 0.0),
             b: Point::new(1.0, 1.0),
@@ -170,8 +267,10 @@ mod tests {
             content: Arc::new(WaterContent::Image {
                 path: Arc::from("a.png"),
             }),
+            tune: crate::editor::water::DEFAULT_TUNE,
+            gap: crate::editor::water::TILE_GAP,
         };
-        assert!(!needs_text(&obj(image)));
+        assert!(!wants_text_input(&obj(image)));
     }
 
     /// 单个图片水印拖框时保持原图宽高比；文字与平铺不受限。
@@ -186,6 +285,8 @@ mod tests {
             content: Arc::new(WaterContent::Image {
                 path: Arc::from("Z:\\nope\\none.png"),
             }),
+            tune: crate::editor::water::DEFAULT_TUNE,
+            gap: crate::editor::water::TILE_GAP,
         };
         // 图片不可用时 aspect 为 None → 退回自由拉伸（不 panic）
         let out = update(&kind, Point::new(100.0, 100.0)).unwrap();

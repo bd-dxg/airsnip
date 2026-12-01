@@ -30,8 +30,14 @@ keys!(
         /// 「另存为」——与快捷键页的 `KeySave`（保存）区分。
         TipSave,
         TipQuickSave,
-        /// 水印透明度数值格（EDT-23）：说明滚轮可调。
-        TipWaterOpacity,
+        /// 水印透明度滑杆（EDT-23）：直接拖。
+        TipWaterAlpha,
+        /// 水印间距滑杆（EDT-23）：直接拖。
+        TipWaterGap,
+        /// 第二行透明度滑杆的标签。
+        WaterAlpha,
+        /// 第二行间距滑杆的标签。
+        WaterGap,
         /// 色块气泡（`{hex}`）。
         TipColorSwatch,
         /// 渐变色块气泡（`{from}` / `{to}`）。

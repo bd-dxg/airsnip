@@ -10,19 +10,35 @@ use crate::editor::{Kind, Object, Point, water};
 use super::water::water_frame;
 use super::{ObjHandle, resized, resized_aspect};
 
-/// 旋转手柄：角度 = 鼠标相对中心的方位角 + 90°（手柄在顶边正上方），`Shift` 吸附 15°。
-pub(super) fn rotate(obj: &mut Object, orig: &Object, x: i32, y: i32, shift: bool) {
+/// 旋转手柄：角度 = **按下时的角度** + 指针相对按下点的方位角增量，`Shift` 吸附 15°。
+/// 用增量而不是绝对方位（早先的写法）：平铺的旋转手柄站在框顶边正上方（框恒定水平），
+/// 而阵列方向可以是任意角度，若用绝对方位，刚按住手柄就会被拉回 0°。
+pub(super) fn rotate(obj: &mut Object, orig: &Object, px: i32, py: i32, x: i32, y: i32, shift: bool) {
     let Some(wf) = water_frame(orig) else {
         return;
     };
-    let (dx, dy) = (x as f32 - wf.center.x, y as f32 - wf.center.y);
-    let mut a = dy.atan2(dx) + std::f32::consts::FRAC_PI_2;
+    let Some(base) = watermark_angle(&orig.kind) else {
+        return;
+    };
+    let a0 = (py - wf.center.y as i32) as f32;
+    let a1 = (y - wf.center.y as i32) as f32;
+    let start = a0.atan2((px - wf.center.x as i32) as f32);
+    let now = a1.atan2((x - wf.center.x as i32) as f32);
+    let mut a = base + (now - start);
     if shift {
         a = water::snap_angle(a);
     }
     obj.kind = orig.kind.clone();
     if let Kind::Watermark { angle, .. } = &mut obj.kind {
         *angle = a;
+    }
+}
+
+/// 取水印对象的角度字段（非水印返回 `None`）。
+fn watermark_angle(kind: &Kind) -> Option<f32> {
+    match kind {
+        Kind::Watermark { angle, .. } => Some(*angle),
+        _ => None,
     }
 }
 
@@ -64,18 +80,20 @@ mod tests {
                     bold: false,
                     italic: false,
                 }),
+                tune: crate::editor::water::DEFAULT_TUNE,
+                gap: crate::editor::water::TILE_GAP,
             },
             style: Style::new([255, 0, 0, 255], 2.0),
         }
     }
 
-    /// 旋转：鼠标指到中心正右方时应得到 90°（手柄在正上方 = 框顶），`Shift` 吸附到 15° 倍数。
+    /// 旋转：指针绕中心转多少度，框就转多少度（增量），`Shift` 吸附到 15° 倍数。
     #[test]
-    fn rotate_uses_angle_from_center() {
+    fn rotate_uses_angle_delta() {
         let orig = water(0.0);
         let mut obj = orig.clone();
-        // 中心 (50,25)；鼠标在正右方 (150,25) → atan2(0,100)=0 → +90° = π/2
-        rotate(&mut obj, &orig, 150, 25, false);
+        // 中心 (50,25)：从正上方 (50,-25) 拖到正右方 (150,25) = 顺时针 90°
+        rotate(&mut obj, &orig, 50, -25, 150, 25, false);
         let Kind::Watermark { angle, .. } = obj.kind else {
             panic!("应仍是水印");
         };
@@ -83,10 +101,21 @@ mod tests {
             (angle - std::f32::consts::FRAC_PI_2).abs() < 1e-3,
             "角度应约 90°：{angle}"
         );
-
-        // 稍微偏一点 + Shift：吸附到 15° 整数倍
+        // 已有 45° 时往后再转 45° → 90°，而不是跳回某个绝对值
+        let orig = water(std::f32::consts::FRAC_PI_4);
+        let mut obj = orig.clone();
+        rotate(&mut obj, &orig, 50, -25, 150, 25, false);
+        let Kind::Watermark { angle, .. } = obj.kind else {
+            panic!("应仍是水印");
+        };
+        assert!(
+            (angle - (std::f32::consts::FRAC_PI_4 + std::f32::consts::FRAC_PI_2)).abs() < 1e-3,
+            "45° + 90° 应得 135°（增量语义，不是绝对值）：{angle}"
+        );
+        // 稍偏一点 + Shift：吸附到 15° 整数倍
+        let orig = water(0.0);
         let mut snapped = orig.clone();
-        rotate(&mut snapped, &orig, 150, 40, true);
+        rotate(&mut snapped, &orig, 50, -25, 150, 40, true);
         let Kind::Watermark { angle, .. } = snapped.kind else {
             panic!("应仍是水印");
         };

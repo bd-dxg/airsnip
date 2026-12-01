@@ -16,7 +16,11 @@ impl super::super::Overlay {
         if let Some(bar) = &bar {
             if crate::overlay::geometry::in_rect(bar.rect, x, y) {
                 if let Some(action) = bar.hit(x, y) {
-                    self.apply_action(action);
+                    // EDT-23：水印滑杆按下即开拖（按当前 x 跳值），不走「点一下生效」的动作分发
+                    match Self::slider_of(action) {
+                        Some(slider) => self.begin_water_slider(slider, x),
+                        None => self.apply_action(action),
+                    }
                 }
                 return;
             }
@@ -113,6 +117,10 @@ impl super::super::Overlay {
         if self.on_color_panel_move(x, y) {
             return;
         }
+        // 水印滑杆拖动 / 悬停（EDT-23）：覆盖期间不改动选区与草稿
+        if self.drag_water_slider(x) {
+            return;
+        }
         // 窗口吸附的「候选待定」（CAP-6 / ADR 0037）：拖出阈值就作废候选、
         // 从按下点开始自由框选，然后继续走下面的拖动分支
         self.take_snap_drag(x, y);
@@ -203,6 +211,10 @@ impl super::super::Overlay {
     pub(in crate::overlay) fn on_lbutton_up(&mut self) {
         // 取色面板取样结束（EDT-7，issue #73）：提交并消费
         if self.on_color_panel_up() {
+            return;
+        }
+        // 水印滑杆松手（EDT-23）：归档为一步撤销
+        if self.end_water_slider() {
             return;
         }
         // 窗口吸附（CAP-6 / ADR 0037）：无位移松手 → 整窗作选区，直接进标注流程。

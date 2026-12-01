@@ -27,6 +27,11 @@ mod stroke;
 pub mod text;
 mod text_bitmap;
 mod watermark;
+pub(crate) use watermark::{set_low_res_preview, single_text_size, tile_text_size};
+/// 绘制单个对象时的脏区：`draw_objects` 按块绘制，其余路径（导出烘焙）画整张图。
+pub(crate) fn full_clip(pixmap: &Pixmap) -> Clip {
+    (0, 0, pixmap.width() as i32, pixmap.height() as i32)
+}
 
 /// 像素区域（x0, y0, x1, y1 半开区间，物理像素）。
 pub type Clip = (i32, i32, i32, i32);
@@ -37,19 +42,29 @@ pub type Clip = (i32, i32, i32, i32);
 pub fn draw_objects(pixmap: &mut Pixmap, objects: &[Object], draft: Option<&Object>, skip: Option<usize>, clip: Clip) {
     for (i, obj) in objects.iter().enumerate() {
         if Some(i) != skip && intersects(&obj.bounds(), clip) {
-            draw_object(pixmap, obj);
+            draw_object_clipped(pixmap, obj, clip);
         }
     }
     if let Some(draft) = draft
         && intersects(&draft.bounds(), clip)
     {
-        draw_object(pixmap, draft);
+        draw_object_clipped(pixmap, draft, clip);
     }
 }
 
 /// 绘制单个对象。
 pub fn draw_object(pixmap: &mut Pixmap, obj: &Object) {
     draw_object_with(pixmap, obj, Transform::identity());
+}
+
+/// 只画脏区内的像素（上屏路径）：只有水印需要它——它的临时图层与 tile 数量随面积涨，
+/// 整框重画会让铺满选区的平铺水印每帧烧掉全屏量级的合成（ADR 0051 §11）。
+fn draw_object_clipped(pixmap: &mut Pixmap, obj: &Object, clip: Clip) {
+    if let Kind::Watermark { .. } = &obj.kind {
+        watermark::draw(pixmap, obj, Transform::identity(), clip);
+        return;
+    }
+    draw_object(pixmap, obj);
 }
 
 /// 绘制单个对象，并施加坐标系变换（导出烘焙时用于平移到裁剪图坐标）。
@@ -89,7 +104,7 @@ pub fn draw_object_with(pixmap: &mut Pixmap, obj: &Object, transform: Transform)
         // EDT-15 手绘：中点细分 + 二次贝塞尔平滑描边
         Kind::Freehand { pts } => stroke::draw_freehand(pixmap, pts.as_slice(), &obj.style, transform),
         // EDT-23 水印：文字 / 图片、单个 / 45° 平铺、旋转与透明度（见 watermark）
-        Kind::Watermark { .. } => watermark::draw(pixmap, obj, transform),
+        Kind::Watermark { .. } => watermark::draw(pixmap, obj, transform, full_clip(pixmap)),
     }
 }
 

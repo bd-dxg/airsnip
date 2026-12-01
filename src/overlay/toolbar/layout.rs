@@ -5,7 +5,8 @@
 
 use super::{
     Action, BTN_BASE, FONT_BTN_W_BASE, GAP_BASE, H_BASE, H2_BASE, PAD_BASE, ROW_GAP_BASE, SEP_BASE, SIZE_W_BASE,
-    SW_BASE, SecondRow, Toolbar, WATER_BTN_W_BASE,
+    SW_BASE, SecondRow, Toolbar, WATER_BTN_W_BASE, WATER_SLIDER_GAP_BASE, WATER_TRACK_W_BASE, slider_label_w,
+    slider_value_w,
 };
 use crate::overlay::geometry::{SelRect, info_offset, info_text_below, info_text_h};
 use crate::overlay::ui::Ui;
@@ -27,6 +28,11 @@ impl Cursor {
 
     fn sep(&mut self) {
         self.x += self.sep - self.gap;
+    }
+
+    /// 只占位、不产生命中区（水印滑杆的标签与数值格）。
+    fn advance(&mut self, w: i32) {
+        self.x += w + self.gap;
     }
 }
 
@@ -125,6 +131,9 @@ pub fn layout_ex(sel: SelRect, screen_w: i32, screen_h: i32, shown: &Shown, ui: 
     let second_row = shown.second != SecondRow::None && shown.draws(ToolbarSlot::TextRow);
     let mut c2 = Cursor { x: pad, gap, sep };
     let mut hits2: Vec<(SelRect, Action)> = Vec::new();
+    // 水印滑杆的标签 / 数值宽：布局时量一次，绘制与重绘区域都读它（不再每帧 measure）
+    let mut water_label_w = [0i32; 2];
+    let mut water_value_w = 0i32;
     let mut item2 = |c: &mut Cursor, w: i32, action: Action| {
         let x = c.next(w);
         let y = (h2 - btn) / 2;
@@ -142,9 +151,10 @@ pub fn layout_ex(sel: SelRect, screen_w: i32, screen_h: i32, shown: &Shown, ui: 
                 item2(&mut c2, ui.px(SIZE_W_BASE), Action::FontSize);
                 item2(&mut c2, btn, Action::FontLarger);
             }
-            // EDT-23：文字 / 图片 │ 单个 / 平铺 │ 透明度 │ 换图。
-            // 「换图」总是画：文字模式下点它也会切到图片模式（省一个状态依赖）
-            SecondRow::Water => {
+            // EDT-23：文字 / 图片 │ 单个 / 平铺 │ 透明度滑杆 [间距滑杆] │ 换图。
+            // 「换图」总是画：文字模式下点它也会切到图片模式（省一个状态依赖）。
+            // 滑杆只把**轨道**放进 `hits`：标签与数值只是绘制装饰，点它们不跳值。
+            SecondRow::Water { tiled } => {
                 let wb = ui.px(WATER_BTN_W_BASE);
                 item2(&mut c2, wb, Action::WaterKind(crate::editor::WaterKind::Text));
                 item2(&mut c2, wb, Action::WaterKind(crate::editor::WaterKind::Image));
@@ -152,7 +162,26 @@ pub fn layout_ex(sel: SelRect, screen_w: i32, screen_h: i32, shown: &Shown, ui: 
                 item2(&mut c2, wb, Action::WaterTile(false));
                 item2(&mut c2, wb, Action::WaterTile(true));
                 c2.sep();
-                item2(&mut c2, ui.px(SIZE_W_BASE), Action::WaterOpacity);
+                let track = ui.px(WATER_TRACK_W_BASE);
+                water_label_w = [
+                    slider_label_w(ui, crate::i18n::OverlayKey::WaterAlpha.text()),
+                    slider_label_w(ui, crate::i18n::OverlayKey::WaterGap.text()),
+                ];
+                water_value_w = slider_value_w(ui);
+                let value = water_value_w;
+                // 标签宽按当前语言的实际量宽（不预留固定宽，省出来的都是第二行的空白）
+                c2.advance(water_label_w[0]);
+                item2(&mut c2, track, Action::WaterAlpha);
+                c2.advance(value);
+                // 单个水印没有「间隔」可言：不画滑杆（第二行相应变窄，判据见 `bar_stale`）
+                if tiled {
+                    // 两条滑杆之间只留大一点的间隙、不画分隔线（分隔线锚点只能是命中区，
+                    // 而滑杆的命中区是轨道本身，会画到标签上）
+                    c2.advance(ui.px(WATER_SLIDER_GAP_BASE));
+                    c2.advance(water_label_w[1]);
+                    item2(&mut c2, track, Action::WaterGap);
+                    c2.advance(value);
+                }
                 item2(&mut c2, wb, Action::WaterPickImage);
             }
             SecondRow::None => {}
@@ -225,5 +254,7 @@ pub fn layout_ex(sel: SelRect, screen_w: i32, screen_h: i32, shown: &Shown, ui: 
         gap,
         hits: hits.collect(),
         dividers: dividers.into_iter().map(|dx| dx + x).collect(),
+        water_label_w,
+        water_value_w,
     })
 }

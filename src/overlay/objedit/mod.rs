@@ -14,7 +14,6 @@ mod water;
 pub(in crate::overlay) use frame::draw_frame;
 pub(super) use water::{
     WaterFrame, bounds_handle_point, rotate_grip_rect, rotate_handle_point, water_frame, water_handle_points,
-    water_tiled,
 };
 
 use crate::editor::{Bounds, Kind, Object, Point};
@@ -316,6 +315,8 @@ mod tests {
                     bold: false,
                     italic: false,
                 }),
+                tune: crate::editor::water::DEFAULT_TUNE,
+                gap: crate::editor::water::TILE_GAP,
             },
             style: Style::new([255, 0, 0, 255], 2.0),
         }
@@ -356,14 +357,13 @@ mod tests {
         );
     }
 
-    /// EDT-23：平铺的**框**始终水平（内容方向由旋转手柄调）——
+    /// EDT-23：平铺的**框**始终水平（阵列方向由旋转手柄调）——
     /// 否则用户会拖出一个斜框、手柄也跟着转。
     #[test]
     fn tiled_watermark_frame_stays_horizontal() {
         let tiled = water_obj(0.6, true);
         let wf = water_frame(&tiled).expect("应有本地框");
         assert_eq!(wf.angle, 0.0, "平铺框不应跟随对象角度");
-        assert!((wf.content_angle - 0.6).abs() < 1e-6, "内容角度保留，用于阵列方向");
         // 同一对象关掉平铺后框跟着转（单个水印的正常行为）
         let single = water_obj(0.6, false);
         assert!((water_frame(&single).unwrap().angle - 0.6).abs() < 1e-6);

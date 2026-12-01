@@ -192,8 +192,12 @@ pub fn render(pixmap: &mut Pixmap, bar: &Toolbar, state: &State, p: &Palette) {
                 let text = format!("{}", state.font_size.round() as i32);
                 centered_text(pixmap, *r, &text, &spec, p.text);
             }
-            // EDT-23 水印第二行：分段按钮 + 透明度数值（见 `draw_water`）
-            Action::WaterKind(_) | Action::WaterTile(_) | Action::WaterPickImage | Action::WaterOpacity => {
+            // EDT-23 水印第二行：分段按钮 + 透明度 / 间距滑杆（见 `draw_water`）
+            Action::WaterKind(_)
+            | Action::WaterTile(_)
+            | Action::WaterPickImage
+            | Action::WaterAlpha
+            | Action::WaterGap => {
                 super::draw_water::action(pixmap, *r, *action, state, p, ui);
             }
         }

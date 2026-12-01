@@ -193,12 +193,13 @@ impl super::Overlay {
             | toolbar::Action::FontSmaller
             | toolbar::Action::FontLarger
             | toolbar::Action::FontSize => return self.on_font_action(action),
-            // EDT-23：水印第二行的动作由 `annotate::water` 处理（上面已提前 return），
-            // 这里保留空分支只为满足穷举
+            // EDT-23：水印第二行的分段按钮 / 换图由 `annotate::water` 处理（上面已提前 return），
+            // 两条滑杆在鼠标按下时就分流进拖动（`overlay::water_slider`），这里保留空分支只为满足穷举
             toolbar::Action::WaterKind(_)
             | toolbar::Action::WaterTile(_)
             | toolbar::Action::WaterPickImage
-            | toolbar::Action::WaterOpacity => {}
+            | toolbar::Action::WaterAlpha
+            | toolbar::Action::WaterGap => {}
         }
         // 工具栏自身外观或第二行显隐可能变化
         self.refresh_toolbar();

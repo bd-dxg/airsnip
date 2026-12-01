@@ -146,12 +146,19 @@ pub enum Kind {
     /// `alpha` 透明度，`tile` 平铺（固定 45°，忽略 `angle`）；内容见 `WaterContent`。
     /// 框即尺寸：单个水印的文字按框高定字号（超宽自动缩），图片按比例贴合框。
     /// 几何换算与旋转都在本地坐标里做（`editor::water`），只有脏区用旋转后 AABB。
+    ///
+    /// `tune` 字号系数（默认 1.0）、`gap` 平铺间距系数（默认 1.25）：与透明度一样属于
+    /// 「这个水印自己的观感」，存对象上而不是全局常量（滚轮改字号、第二行的两条滑杆改透明度与间距）。
     Watermark {
         a: Point,
         b: Point,
         angle: f32,
         alpha: f32,
         tile: bool,
+        /// 字号系数：渲染时乘到「框高定下的字号」上。平铺按行数档位取值，单个按比例步进。
+        tune: f32,
+        /// 平铺间距系数：相邻内容中心距离 = 内容尺寸 × 它（单个水印不用）。
+        gap: f32,
         content: Arc<WaterContent>,
     },
 }
@@ -525,6 +532,8 @@ mod tests {
                     bold: false,
                     italic: false,
                 }),
+                tune: crate::editor::water::DEFAULT_TUNE,
+                gap: crate::editor::water::TILE_GAP,
             },
             style: Style::new([255, 0, 0, 255], 2.0),
         };

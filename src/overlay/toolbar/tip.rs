@@ -99,8 +99,9 @@ fn action_label(action: Action) -> Option<O> {
         Action::Copy => Some(O::TipCopy),
         Action::Save => Some(O::TipSave),
         Action::QuickSave => Some(O::TipQuickSave),
-        // EDT-23：水印第二行的透明度格子（滚轮调，格子里只有百分比）
-        Action::WaterOpacity => Some(O::TipWaterOpacity),
+        // EDT-23：水印第二行的两条滑杆（拖动即调，松手一步撤销）
+        Action::WaterAlpha => Some(O::TipWaterAlpha),
+        Action::WaterGap => Some(O::TipWaterGap),
         _ => None,
     }
 }
@@ -297,8 +298,13 @@ impl Overlay {
     }
 
     /// 是否正在拖拽 / 绘制（此期间不提示）。
+    /// 水印滑杆也算：拖着轨道超过 400ms 会冒出一个提示气泡，遮住正在调的数值。
     fn dragging(&self) -> bool {
-        self.drag.is_some() || self.draft.is_some() || self.obj_drag.is_some() || self.ctrl_drag.is_some()
+        self.drag.is_some()
+            || self.draft.is_some()
+            || self.obj_drag.is_some()
+            || self.ctrl_drag.is_some()
+            || self.water_drag.is_some()
     }
 
     /// 重绘提示相关区域：悬停按钮（底色变化）与旧气泡矩形。

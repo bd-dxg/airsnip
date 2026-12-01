@@ -10,6 +10,8 @@ impl super::super::Overlay {
     pub(in crate::overlay) fn bar_state(&self) -> toolbar::State {
         let (font_family, font_size, bold, italic) = self.font_state();
         let tool = self.mode.tool();
+        // EDT-23：水印滑杆 / 分段按钮显示的是**目标对象**的值（选中水印时以它为准）
+        let (water_kind, water_tile, water_alpha, water_gap) = self.water_row();
         toolbar::State {
             tool,
             color: self.color_index,
@@ -33,9 +35,10 @@ impl super::super::Overlay {
             badge_open: self.badge_menu.is_some(),
             // EDT-23：第二行行型与水印状态（第二行绘制 / 高亮都读它）
             second: self.second_row(),
-            water_kind: self.water.kind,
-            water_tile: self.water.tile,
-            water_alpha: self.water.alpha,
+            water_kind,
+            water_tile,
+            water_alpha,
+            water_gap,
         }
     }
 }

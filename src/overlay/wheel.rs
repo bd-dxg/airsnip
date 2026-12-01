@@ -8,6 +8,12 @@ use crate::editor::Kind;
 
 use super::geometry::{expand_rect, union_rect};
 
+/// 滚轮没命中任何对象时，该改的「已选中水印」：
+/// 否则光标不在字上时滚轮会落到下面的「改默认值」，用户以为改了，点一下又变回原样。
+fn selected_water(selected: Option<usize>, is_water: impl Fn(usize) -> bool) -> Option<usize> {
+    selected.filter(|i| is_water(*i))
+}
+
 impl super::Overlay {
     /// 鼠标滚轮（EDT-7/EDT-4）：悬停在线条/矩形边框 / 模糊区域 / 文本上时，
     /// 滚轮连续调整线宽、模糊半径或字号（Ctrl 3 倍步进）；无悬停对象时调整当前工具默认值。
@@ -16,13 +22,29 @@ impl super::Overlay {
         let (x, y) = (sx - self.capture.origin_x, sy - self.capture.origin_y);
         let step = if ctrl { 3.0 } else { 1.0 } * if delta > 0 { 1.0 } else { -1.0 };
         // 文本输入中：滚轮调整输入字号（EDT-4）
-        if let Some(edit) = self.text_edit.as_mut() {
-            edit.font_size = (edit.font_size + step).clamp(10.0, 96.0);
-            self.font_size = edit.font_size;
-            self.repaint_text_edit();
+        if self.text_edit.is_some() {
+            // EDT-23：水印输入态的字号 = 「框高 × 0.8 × 系数」，只改 `edit.font_size` 提交时会被丢掉
+            //（用户反馈「滚轮缩小后点别处，又变回原来的字」）。这里与水印工具下的滚轮同一套：缩放框。
+            if self.text_edit.as_ref().is_some_and(|e| e.water) {
+                self.scale_water_text(step > 0.0);
+                return;
+            }
+            if let Some(edit) = self.text_edit.as_mut() {
+                edit.font_size = (edit.font_size + step).clamp(10.0, 96.0);
+                self.font_size = edit.font_size;
+                self.repaint_text_edit();
+            }
             return;
         }
         if let Some(i) = self.hit_object(x, y) {
+            self.adjust_object(i, step);
+            return;
+        }
+        // 水印：有选中的水印就改它（与颜色 / 线型同一套「有选中即改它」）。
+        // 否则光标不在字上时滚轮会落到下面的「改默认值」，用户以为改了，点一下又变回原样。
+        if let Some(i) = selected_water(self.selected, |i| {
+            matches!(self.doc.objects().get(i).map(|o| &o.kind), Some(Kind::Watermark { .. }))
+        }) {
             self.adjust_object(i, step);
             return;
         }
@@ -50,10 +72,11 @@ impl super::Overlay {
                 self.number_font_size = (self.number_font_size + step).clamp(r.0, r.1);
             }
             crate::editor::Tool::Highlight | crate::editor::Tool::Glow => {}
-            // EDT-23 水印：滚轮只调透明度（字号由框高定，没有可调的连续值）
+            // EDT-23 水印：滚轮 = 字号（透明度 / 间距在第二行滑杆上拖）——
+            // 这里没有选中对象，只改「下次绘制」的默认值；单个与平铺同一套比例步进
             crate::editor::Tool::Watermark => {
-                let r = crate::editor::ALPHA_RANGE;
-                self.water.alpha = (self.water.alpha + step * crate::editor::ALPHA_STEP / 3.0).clamp(r.0, r.1);
+                let (up, ctrl) = (step > 0.0, step.abs() > 1.5);
+                self.water.tune = crate::editor::water::step_tune(self.water.tune, up, ctrl);
             }
         }
     }
@@ -112,17 +135,38 @@ impl super::Overlay {
                     }
                     changed
                 }
-                // EDT-23 水印：滚轮 = 透明度（每格 5%，`Ctrl` 三倍步进与其它属性一致），
-                // 同时写回运行时默认值——下次绘制沿用
-                Kind::Watermark { alpha, .. } => {
-                    let r = crate::editor::ALPHA_RANGE;
-                    let next = (*alpha + step * crate::editor::ALPHA_STEP).clamp(r.0, r.1);
-                    let changed = (*alpha - next).abs() > 1e-4;
-                    if changed {
-                        *alpha = next;
-                        self.water.alpha = next;
+                // EDT-23 水印：**单个 = 缩放框**（框即尺寸，字随框变，与第二行字号 −/+ 同一套）；
+                // **平铺 = 调字号系数**（框是整片选区，缩放它没意义）。
+                // 早先单个也调 `tune`，但字早被框高卡住（放大只会被裁、缩小看着没变化）。
+                Kind::Watermark { a, b, tile, tune, .. } => {
+                    let (up, ctrl) = (step > 0.0, step.abs() > 1.5);
+                    if *tile {
+                        let next = crate::editor::water::step_tune(*tune, up, ctrl);
+                        let changed = (*tune - next).abs() > 1e-4;
+                        if changed {
+                            *tune = next;
+                            self.water.tune = next;
+                        }
+                        changed
+                    } else {
+                        match crate::editor::water::scale_box(*a, *b, up) {
+                            Some((na, nb)) => {
+                                // 夹回选区：否则框跑到暗化区，文字跟着跑出去
+                                let (na, nb) = match self.selection {
+                                    Some(s) => crate::editor::water::clamp_box(
+                                        na,
+                                        nb,
+                                        (s.x as f32, s.y as f32, s.w as f32, s.h as f32),
+                                    ),
+                                    None => (na, nb),
+                                };
+                                *a = na;
+                                *b = nb;
+                                true
+                            }
+                            None => false,
+                        }
                     }
-                    changed
                 }
             };
             // 非文本对象与未变字号下 remeasure 无操作
@@ -144,5 +188,19 @@ impl super::Overlay {
             // 撤销可用性与字号显示可能变化
             self.repaint(expand_rect(bar.rect, 2));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 没命中对象时，滚轮改「已选中的水印」（否则落到「改默认值」，看着像改了又变回去）。
+    #[test]
+    fn wheel_falls_back_to_selected_watermark() {
+        let water = |i: usize| i == 1;
+        assert_eq!(selected_water(Some(1), water), Some(1));
+        assert_eq!(selected_water(Some(2), water), None, "选中不是水印就不介入");
+        assert_eq!(selected_water(None, water), None);
     }
 }

@@ -24,7 +24,7 @@ impl super::Overlay {
             // EDT-23 水印：文字水印双击改文字；图片水印双击换图（与第二行「换图…」同一套）
             Some(Kind::Watermark { content, .. }) => match content.as_ref() {
                 crate::editor::WaterContent::Text { .. } => {
-                    self.begin_water_text(i);
+                    self.begin_water_text(i, false);
                     true
                 }
                 crate::editor::WaterContent::Image { .. } => {

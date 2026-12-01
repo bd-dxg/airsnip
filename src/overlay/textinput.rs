@@ -280,6 +280,11 @@ impl super::Overlay {
     /// 局部重绘必然残留；文本输入是低频按键事件，选区级重绘成本可接受）。
     /// 轻提示（issue #220）只活到下一次按键，所以先把它收掉。
     pub(super) fn repaint_text_edit(&mut self) {
+        // 水印输入态：文字在框内**居中**排版，每改一个字都要重算左上角——
+        // 否则新建（内容为空）从框中心开始往右长，左边一片空白（用户反馈）。
+        if self.text_edit.as_ref().is_some_and(|e| e.water) {
+            self.sync_water_edit_frame();
+        }
         self.drop_text_hint();
         self.repaint_whole_selection();
     }
