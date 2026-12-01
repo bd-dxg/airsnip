@@ -1,6 +1,6 @@
 # 第三方组件声明
 
-AirSnip 自身以 **GPL-3.0-only** 发布。以下是随程序一同分发的第三方开源组件（共 98 个 crate，均由 crates.io 获取）。
+AirSnip 自身以 **GPL-3.0-only** 发布。以下是随程序一同分发的第三方开源组件（共 105 个 crate，均由 crates.io 获取）。
 
 所有组件均使用宽松许可证，与 GPL-3.0-only 兼容（无 GPL-2.0-only 等不兼容条款）。清单包含运行期与构建期依赖（如 `embed-resource`）。
 
@@ -70,8 +70,12 @@ AirSnip 自身以 **GPL-3.0-only** 发布。以下是随程序一同分发的第
 - cfg-if 1.0.5
 - cpufeatures 0.2.17
 - crc32fast 1.5.2
+- crossbeam-deque 0.8.8
+- crossbeam-epoch 0.9.21
+- crossbeam-utils 0.8.23
 - crypto-common 0.1.7
 - digest 0.10.7
+- either 1.19.0
 - fdeflate 0.3.7
 - find-msvc-tools 0.1.14
 - flate2 1.1.10
@@ -79,12 +83,15 @@ AirSnip 自身以 **GPL-3.0-only** 发布。以下是随程序一同分发的第
 - hashbrown 0.17.1
 - image-webp 0.2.4
 - itoa 1.0.18
+- jpeg-decoder 0.3.2
 - libc 0.2.190
 - log 0.4.34
 - png 0.18.1
 - proc-macro2 1.0.107
 - quote 1.0.47
 - rand_core 0.6.4
+- rayon 1.12.0
+- rayon-core 1.13.0
 - rustc_version 0.4.1
 - semver 1.0.28
 - serde 1.0.229
@@ -94,8 +101,8 @@ AirSnip 自身以 **GPL-3.0-only** 发布。以下是随程序一同分发的第
 - serde_spanned 1.1.1
 - sha2 0.10.9
 - shlex 2.0.1
-- syn 2.0.119
 - syn 3.0.6
+- syn 2.0.119
 - toml 1.1.6+spec-1.1.0
 - toml_datetime 1.1.1+spec-1.1.0
 - toml_parser 1.1.3+spec-1.1.0
@@ -171,7 +178,7 @@ AirSnip 自身以 **GPL-3.0-only** 发布。以下是随程序一同分发的第
 
 - 来源：https://github.com/google/material-design-icons（`symbols/web/*/materialsymbolsoutlined`）
 - 许可证：Apache-2.0，https://www.apache.org/licenses/LICENSE-2.0
-- 使用范围：`assets/icons/ui/` 下全部 24 个 SVG（`toolbar/*` / `status/*` / `panel/*`）。仅去掉 `width`/`height`、给 `<path>` 补 `fill="currentColor"`，图形未做其他修改。
+- 使用范围：`assets/icons/ui/` 下全部 27 个 SVG（`toolbar/*` / `status/*` / `panel/*`）。仅去掉 `width`/`height`、给 `<path>` 补 `fill="currentColor"`，图形未做其他修改。
 
 ### 本项目自绘
 
