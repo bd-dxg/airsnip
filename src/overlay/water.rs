@@ -87,13 +87,15 @@ impl super::Overlay {
     /// 取消则退回文字模式——否则会停在一个「选了图片却永远画不出来」的状态。
     pub(super) fn prepare_watermark(&mut self) {
         if self.water.kind == WaterKind::Image && self.water.image.is_none() {
-            self.water_pick_image();
+            self.water_pick_image(false);
         }
     }
 
-    /// 选图 / 换图（第二行「换图…」与双击图片水印都走这里）。
-    /// 选中的水印对象同步换图（与颜色 / 线型同为「有选中即改它」，一次撤销）。
-    pub(super) fn water_pick_image(&mut self) -> bool {
+    /// 选图 / 换图。`apply_to_selected` = true 时同时换掉**选中的**水印对象（第二行
+    /// 「换图…」与双击图片水印）；= false 时只准备「下次新建用的图」（切到水印工具、
+    /// 切换内容类型时弹框），**绝不动已放好的对象**——否则点一下「图片」就把刚放的
+    /// 文字水印悄悄换掉了（用户反馈「文字和图片水印不能共存」）。
+    pub(super) fn water_pick_image(&mut self, apply_to_selected: bool) -> bool {
         let Some(path) = crate::app::filedlg::pick_image_file(self.hwnd) else {
             // 取消：本来就没有图片时退回文字模式，避免停在画不出东西的状态
             if self.water.image.is_none() {
@@ -104,6 +106,9 @@ impl super::Overlay {
         let p = path.to_string_lossy().to_string();
         self.water.image = Some(p.clone());
         self.water.kind = WaterKind::Image;
+        if !apply_to_selected {
+            return true;
+        }
         let content = WaterContent::Image {
             path: Arc::from(p.as_str()),
         };
@@ -118,16 +123,20 @@ impl super::Overlay {
         if self.water_row().0 == kind {
             return;
         }
+        // 正在输入水印文字时先落字：否则切到图片后输入框还在，继续打字提交又变回文字
+        if self.text_edit.is_some() {
+            self.commit_text();
+        }
         self.water.kind = kind;
-        if kind == WaterKind::Image && self.water.image.is_none() && !self.water_pick_image() {
+        if kind == WaterKind::Image && self.water.image.is_none() && !self.water_pick_image(false) {
             return;
         }
-        // 有选中水印时同步换内容；文字为空就不动它（宁可保持原样，也不落一个看不见的空水印）
-        if let Some(content) = self.water_content()
-            && !matches!(&content, WaterContent::Text { text, .. } if text.is_empty())
-        {
-            self.edit_water_selected(|kind| set_content(kind, content));
-        }
+        // 换内容类型**只决定下次新建用什么**，绝不动已放好的水印对象：换类型等于换内容，
+        // 悄悄覆盖用户刚放的水印正是「文字和图片不能共存」的来源（用户反馈）。
+        // 想改某个对象的内容走第二行「换图…」（图片）或双击（文字）。
+        // 清掉选中让第二行立刻跟随点击（否则高亮停在原类型上，像没反应）；
+        // `set_selected` 自带 `refresh_toolbar` 与按 `dirty_pad` 重绘选区，不要另写一份。
+        self.set_selected(None);
     }
 
     /// 第二行切换单个 / 平铺（平铺默认 45°，忽略对象角度）。
@@ -240,6 +249,7 @@ mod tests {
             }),
             tune: crate::editor::water::DEFAULT_TUNE,
             gap: crate::editor::water::TILE_GAP,
+            shift: Point::new(0.0, 0.0),
         };
         let same = WaterContent::Text {
             text: Arc::from("a"),

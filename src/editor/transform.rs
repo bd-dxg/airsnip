@@ -168,9 +168,12 @@ impl Kind {
             // EDT-23 水印：只映射本地对角点，角度不变。
             // 调用方（`objedit::drag`）传入的是**本地坐标系**的 from/to，
             // 否则旋转后的框拖手柄会沿屏幕轴拉伸（ADR 0051）。
-            Kind::Watermark { a, b, .. } => {
+            // 平铺图案的相位随框的缩放同比例缩放（框放大时错位距离跟着放大，图案密度不变）。
+            Kind::Watermark { a, b, shift, .. } => {
                 *a = map(*a);
                 *b = map(*b);
+                let (sx, sy) = scale_factors(from, to);
+                *shift = Point::new(shift.x * sx, shift.y * sy);
             }
         }
     }

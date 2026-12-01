@@ -19,7 +19,7 @@ use super::{Map, tile_text_size};
 /// 不缓存的话每次重绘（拖标注、鼠标移动）都要重新跑一遍 DirectWrite 栅格化
 /// 和逐块双线性旋转（4K 全屏、大字号时 debug 下单次 > 100ms，用户反馈「铺几层就卡死」）。
 #[derive(Clone, PartialEq)]
-enum TileKey {
+pub(super) enum TileKey {
     Text {
         text: String,
         family: String,
@@ -38,16 +38,16 @@ enum TileKey {
 }
 
 /// 已旋转好的一块内容：画到图层里只需整数平移 + 原样复制（无重采样、无锯齿）。
-struct Tile {
+pub(super) struct Tile {
     /// 未旋转尺寸（图层像素）：阵列步距 / 相位用它
-    item: (f32, f32),
-    pixmap: Pixmap,
+    pub(super) item: (f32, f32),
+    pub(super) pixmap: Pixmap,
     /// 哪些 16×16 块有像素：合成时跳过斜排文字块里的大片空白
-    mask: super::blend::BlockMask,
+    pub(super) mask: super::blend::BlockMask,
 }
 
-/// 缓存条目上限（同时用到的不多：一个对象的文字块 + 一个图片块）。
-const TILE_CACHE_ENTRIES: usize = 4;
+/// 缓存条目上限：同屏可能有几个不同字号的水印 + 平铺，4 条会互相淘汰导致每帧重建。
+const TILE_CACHE_ENTRIES: usize = 8;
 /// 平铺文字的最终字号下限（画布像素）：`tile_text_size` 的 14px 是「未乘字号系数」的，
 /// 系数 0.1 + 小框会算出 1~2px，旋转后只剩一团灰点。6px 是「斜排 + 半透明」下还认得出是字的下限。
 const TILE_TEXT_FLOOR: f32 = 6.0;
@@ -57,7 +57,11 @@ thread_local! {
 }
 
 /// 取（或生成并缓存）已按 `angle` 旋转好的平铺内容块。
-fn cached_tile(key: TileKey, angle: f32, build: impl FnOnce() -> Option<(Pixmap, (f32, f32))>) -> Option<Rc<Tile>> {
+pub(super) fn cached_tile(
+    key: TileKey,
+    angle: f32,
+    build: impl FnOnce() -> Option<(Pixmap, (f32, f32))>,
+) -> Option<Rc<Tile>> {
     let angle_bits = angle.to_bits();
     let hit = TILES.with(|c| {
         c.borrow()
@@ -86,6 +90,26 @@ fn cached_tile(key: TileKey, angle: f32, build: impl FnOnce() -> Option<(Pixmap,
     Some(tile)
 }
 
+/// 文字内容块（未旋转）：单个与平铺共用，栅格化一次。
+/// 尺寸恰好是量测的 `(tw, th)`：阵列步距 / 相位与剔除余量都按这个尺寸算，
+/// 加内边距会让平铺分块与整张绘制不一致（`clipped_draw_matches_full_draw` 会报差异）。
+pub(super) fn text_tile(body: &str, spec: &FontSpec, color: [u8; 4]) -> Option<(Pixmap, (f32, f32))> {
+    let (tw, th) = text::measure(body, spec);
+    if tw <= 0.0 || th <= 0.0 {
+        return None;
+    }
+    let mut raw = Pixmap::new(tw.ceil().max(1.0) as u32, th.ceil().max(1.0) as u32)?;
+    draw_text_at(&mut raw, body, spec, Point::new(0.0, 0.0), color);
+    Some((raw, (tw, th)))
+}
+
+/// 图片内容块（未旋转）：把源图缩放到目标尺寸（单个与平铺共用）。
+pub(super) fn image_tile(img: &Pixmap, lw: f32, lh: f32) -> Option<(Pixmap, (f32, f32))> {
+    let mut raw = Pixmap::new(lw.ceil().max(1.0) as u32, lh.ceil().max(1.0) as u32)?;
+    blend(&mut raw, img, 0.0, 0.0, lw, lh);
+    Some((raw, (lw, lh)))
+}
+
 /// 把内容块旋转 `angle` 到一张刚好包住它的新图上（一次性的高成本工作）。
 fn rotate_pixmap(raw: &Pixmap, angle: f32) -> Option<Pixmap> {
     let (w, h) = (raw.width() as f32, raw.height() as f32);
@@ -110,6 +134,7 @@ fn rotate_pixmap(raw: &Pixmap, angle: f32) -> Option<Pixmap> {
 
 /// 平铺文字：沿 `angle` 方向展开阵列（tile 自身也按 `angle` 斜放），全部裁在图层（框）内。
 /// 内容块由 `cached_tile` 直接给出**已旋转**的图，落位只是整数平移（`Nearest` 复制）。
+/// `shift` 是图案相位（相对框中心）：拖动平铺时改它，框不动、阵列起点跟着鼠标走。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_text_tiled(
     layer: &mut Pixmap,
@@ -123,6 +148,7 @@ pub(super) fn draw_text_tiled(
     color: [u8; 4],
     angle: f32,
     (tune, gap): (f32, f32),
+    shift: Point,
 ) {
     // 字号按**框**高算（画布像素）再乘字号系数、换算到图层；tile 尺寸与阵列步距都随它走。
     // 最终字号还要再夹一个下限：`tile_text_size` 的 14px 是「未乘系数」的，
@@ -138,19 +164,13 @@ pub(super) fn draw_text_tiled(
     };
     let Some(t) = cached_tile(key, angle, || {
         let spec = FontSpec::from_parts(family, size, bold, italic);
-        let (tw, th) = text::measure(body, &spec);
-        if tw <= 0.0 || th <= 0.0 {
-            return None;
-        }
-        let mut raw = Pixmap::new(tw.ceil().max(1.0) as u32, th.ceil().max(1.0) as u32)?;
-        draw_text_at(&mut raw, body, &spec, Point::new(0.0, 0.0), color);
-        Some((raw, (tw, th)))
+        text_tile(body, &spec, color)
     }) else {
         return;
     };
     let item = (t.item.0 / m.k, t.item.1 / m.k); // 画布像素：阵列相位与步距都在画布坐标里算
     let (tw, th) = (t.pixmap.width() as f32, t.pixmap.height() as f32);
-    let anchor = Point::new(origin.x + bw * 0.5, origin.y + bh * 0.5);
+    let anchor = Point::new(origin.x + bw * 0.5 + shift.x, origin.y + bh * 0.5 + shift.y);
     let crop = (
         m.ox,
         m.oy,
@@ -215,6 +235,8 @@ fn for_each_tile(
 }
 /// 平铺图片：行高 = 框高 / `TILE_ROWS`（不小于 `TILE_MIN_SIZE`），宽度按原图比例。
 /// 同文字：内容块由 `cached_tile` 给出已旋转的图，落位只是整数平移。
+/// `shift` 同上：平铺图案的相位偏移（相对框中心）。
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_image_tiled(
     layer: &mut Pixmap,
     m: Map,
@@ -224,6 +246,7 @@ pub(super) fn draw_image_tiled(
     img: &Pixmap,
     angle: f32,
     (tune, gap): (f32, f32),
+    shift: Point,
 ) {
     let ih = (bh / TILE_ROWS * tune.clamp(TUNE_RANGE.0, TUNE_RANGE.1)).max(TILE_MIN_SIZE);
     let iw = (ih * img.width() as f32 / img.height().max(1) as f32).max(1.0);
@@ -233,16 +256,12 @@ pub(super) fn draw_image_tiled(
         w: lw as u32,
         h: lh as u32,
     };
-    let Some(t) = cached_tile(key, angle, || {
-        let mut raw = Pixmap::new(lw as u32, lh as u32)?;
-        blend(&mut raw, img, 0.0, 0.0, lw, lh);
-        Some((raw, (lw, lh)))
-    }) else {
+    let Some(t) = cached_tile(key, angle, || image_tile(img, lw, lh)) else {
         return;
     };
     let item = (t.item.0 / m.k, t.item.1 / m.k);
     let (tw, th) = (t.pixmap.width() as f32, t.pixmap.height() as f32);
-    let anchor = Point::new(origin.x + bw * 0.5, origin.y + bh * 0.5);
+    let anchor = Point::new(origin.x + bw * 0.5 + shift.x, origin.y + bh * 0.5 + shift.y);
     let crop = (
         m.ox,
         m.oy,

@@ -80,7 +80,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARA
             LRESULT(0)
         }
         // 定时器全靠 wparam 区分用途（ID 唯一性由 `tests::timer_ids_are_unique` 守门）：
-        // 提示 2 / 二次确认 3 / 淡入 4 / 候选框过渡 5 / 快速保存提示 6
+        // 提示 2 / 二次确认 3 / 淡入 4 / 候选框过渡 5 / 快速保存提示 6 / 水印字号预览 7
         WM_TIMER => {
             match wparam.0 {
                 id if id == super::toolbar::tip::TIMER_ID => overlay.on_tip_timer(),
@@ -88,6 +88,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARA
                 id if id == toast::TIMER_ID => overlay.on_toast_timer(),
                 id if id == super::fade::TIMER_ID => overlay.on_fade_timer(),
                 id if id == super::snap::ANIM_TIMER_ID => overlay.on_snap_anim_timer(),
+                id if id == super::water_preview::TIMER_ID => overlay.on_water_preview_timer(),
                 _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
             }
             LRESULT(0)
@@ -260,6 +261,7 @@ mod tests {
             ("fade", crate::overlay::fade::TIMER_ID),
             ("snap_anim", crate::overlay::snap::ANIM_TIMER_ID),
             ("toast", crate::overlay::toast::TIMER_ID),
+            ("water_preview", crate::overlay::water_preview::TIMER_ID),
         ];
         for (i, (name_a, va)) in ids.iter().enumerate() {
             for (name_b, vb) in &ids[i + 1..] {

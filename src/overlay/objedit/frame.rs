@@ -268,6 +268,7 @@ mod tests {
                 }),
                 tune: crate::editor::water::DEFAULT_TUNE,
                 gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
             },
             style: Style::new([255, 0, 0, 255], 2.0),
         }

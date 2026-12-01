@@ -14,7 +14,7 @@
 //! 文件分工：本文件是主流程（脏区 → 图层 → 合成）与字号口径，`watermark/tile` 是平铺
 //! （阵列枚举 + 内容块缓存），`watermark/single` 是单个与公共绘制小工具。
 
-use tiny_skia::{Pixmap, PixmapPaint, Transform};
+use tiny_skia::{Pixmap, Transform};
 
 use crate::editor::water::{self, TEXT_BOX_RATIO, TILE_MIN_SIZE, TILE_ROWS, TUNE_RANGE};
 use crate::editor::{Bounds, Kind, Object, Point, WaterContent};
@@ -36,8 +36,8 @@ thread_local! {
 }
 
 /// 低分辨率拖动预览开关（由 `overlay::objedit` 的旋转手柄与 `overlay::water_slider` 设置）。
-/// 只影响**平铺**（单个水印框通常很小，全分辨率绘制不慢）与拖动期间的中间帧，
-/// 不影响松手后的成品与导出。
+/// 单个与平铺都受影响：旋转会改内容角度（预旋转内容块每帧重建），拖滑杆要改整片水印，
+/// 两种脏区都是整个选区；只影响拖动期间的中间帧，不影响松手后的成品与导出。
 pub(crate) fn set_low_res_preview(on: bool) {
     LOW_RES.with(|c| c.set(on));
 }
@@ -82,6 +82,7 @@ pub(super) fn draw(pixmap: &mut Pixmap, obj: &Object, transform: Transform, clip
         tile,
         tune,
         gap,
+        shift,
         content,
     } = &obj.kind
     else {
@@ -92,6 +93,20 @@ pub(super) fn draw(pixmap: &mut Pixmap, obj: &Object, transform: Transform, clip
     if bw < 2.0 || bh < 2.0 || *alpha <= 0.0 {
         return;
     }
+    // 导出烘焙带一个平移（裁剪原点），而本函数其余全部用**画布坐标**：
+    // 先把脏区转回画布坐标，合成落位时再把平移加回去。屏幕路径 transform 是 identity，两项均恒等。
+    // 只支持平移（`bake_objects` 也只传 translate）；若以后传缩放 / 旋转，这段坐标换算要重做。
+    debug_assert!(
+        transform.sx == 1.0 && transform.sy == 1.0 && transform.kx == 0.0 && transform.ky == 0.0,
+        "水印绘制只支持平移变换（缩放/旋转会让 clip 换算失效）"
+    );
+    let (tx, ty) = (transform.tx, transform.ty);
+    let clip = (
+        (clip.0 as f32 - tx).floor() as i32,
+        (clip.1 as f32 - ty).floor() as i32,
+        (clip.2 as f32 - tx).ceil() as i32,
+        (clip.3 as f32 - ty).ceil() as i32,
+    );
     let c = water::center(*a, *b);
     // **框**的角度：平铺恒 0（框是水平区域，只有 tile 斜放），单个 = 对象角度
     let deg = water::frame_angle(*angle, *tile);
@@ -104,32 +119,35 @@ pub(super) fn draw(pixmap: &mut Pixmap, obj: &Object, transform: Transform, clip
     if !super::intersects(&area, clip) {
         return;
     }
-    // ② 本地（未旋转）要画的矩形。**只给平铺裁剪**：平铺的合成是纯平移（`frame_angle` 恒 0），
-    // 裁剪后逐像素等价；单个的合成带旋转，图层的边被双线性采样时要用到界外的邻像素，
-    // 裁到脏区会在脏区边界上留一圈重采样偏差（合成区也不能往外多写，否则两遍混合留下淡痕）。
-    // 单个的框通常很小，整框绘制的代价本来就不高。
-    let (lx0, ly0, lx1, ly1) = if *tile {
-        (
-            (clip.0 as f32).max(x0).floor(),
-            (clip.1 as f32).max(y0).floor(),
-            (clip.2 as f32).min(x1).ceil(),
-            (clip.3 as f32).min(y1).ceil(),
-        )
-    } else {
-        (x0, y0, x1, y1)
-    };
-    let (cw, ch) = (lx1 - lx0, ly1 - ly0);
-    if cw < 1.0 || ch < 1.0 {
-        return;
-    }
-    let k = layer_scale(cw, ch);
-    // 预览只降**平铺**的分辨率：它铺满选区、脏区就是整片；单个水印框通常很小，
-    // 降分辨率反而会让旋转预览里的字看不清。
-    let k = if *tile && LOW_RES.with(|c| c.get()) {
+    // 分辨率只取决于**整框**尺寸，不随脏区裁剪变化：否则同一帧的整屏重绘与局部重绘
+    // 会得到两种清晰度（分块边界能看出差异）。裁剪后的图层只会更小，不会超限。
+    let k = layer_scale(bw, bh);
+    // 拖动预览（旋转手柄 / 水印滑杆 / 滚轮调字号）：降分辨率换帧率，停手立即全质量
+    let k = if LOW_RES.with(|c| c.get()) {
         k.min(PREVIEW_SCALE)
     } else {
         k
     };
+    // ② 本地（未旋转）要画的矩形：**统一裁到脏区**。
+    // 单个与平铺的内容块都已按角度预旋转好（`tile` 缓存），合成是纯平移，裁完逐像素等价。
+    // 早先单个整框绘制：脏区再小也要把整张源图重采样一遍、再交给 pattern 管线旋转合成
+    // （实测 release 650ms/帧、debug 3.4s/帧——用户反馈「图片水印一做就卡死」）。
+    //
+    // 降分辨率时原点还要对齐到**图层像素网格**（`k` 的整数倍）：否则同一内容在整屏重绘与
+    // 分块重绘里落在不同的亚像素相位上，`round` 后差 1 图层像素（`k`=0.22 时就是 4~5 画布像素，
+    // 拖动预览的块边界会露缝）。
+    let snap_floor = |v: f32| if k < 1.0 { (v * k).floor() / k } else { v };
+    let snap_ceil = |v: f32| if k < 1.0 { (v * k).ceil() / k } else { v };
+    let (lx0, ly0, lx1, ly1) = (
+        snap_floor((clip.0 as f32).max(x0)).max(x0),
+        snap_floor((clip.1 as f32).max(y0)).max(y0),
+        snap_ceil((clip.2 as f32).min(x1)).min(x1),
+        snap_ceil((clip.3 as f32).min(y1)).min(y1),
+    );
+    let (cw, ch) = (lx1 - lx0, ly1 - ly0);
+    if cw < 1.0 || ch < 1.0 {
+        return;
+    }
     let lw = (cw * k).ceil().max(1.0) as u32;
     let lh = (ch * k).ceil().max(1.0) as u32;
     let Some(mut layer) = Pixmap::new(lw, lh) else {
@@ -159,6 +177,7 @@ pub(super) fn draw(pixmap: &mut Pixmap, obj: &Object, transform: Transform, clip
                     color,
                     *angle,
                     (*tune, *gap),
+                    *shift,
                 );
             } else {
                 draw_text_single(
@@ -171,6 +190,7 @@ pub(super) fn draw(pixmap: &mut Pixmap, obj: &Object, transform: Transform, clip
                     *bold,
                     *italic,
                     color,
+                    *angle,
                     *tune,
                 );
             }
@@ -180,54 +200,41 @@ pub(super) fn draw(pixmap: &mut Pixmap, obj: &Object, transform: Transform, clip
                 return;
             };
             if *tile {
-                draw_image_tiled(&mut layer, m, bx0y0, (bw, bh), path, &img, *angle, (*tune, *gap));
+                draw_image_tiled(
+                    &mut layer,
+                    m,
+                    bx0y0,
+                    (bw, bh),
+                    path,
+                    &img,
+                    *angle,
+                    (*tune, *gap),
+                    *shift,
+                );
             } else {
-                draw_image_single(&mut layer, m, c, (bw, bh), &img, *tune);
+                draw_image_single(&mut layer, m, c, (bw, bh), path, &img, *angle, *tune);
             }
         }
     }
 
     // 合成：layer 的原点对应主图 (lx0, ly0)。
-    // **平铺时整层不旋转**（tile 已在图层内斜放并裁好）——曾经把整层转 45°，
-    // 结果旋转后的内容溢出框、看起来像铺满了整个截图区域（用户反馈）。
-    // `draw_pixmap` 内部会把 (x, y) 前乘到 transform 上，所以这里给旋转矩阵即可。
-    // **quality 必须是 Bilinear**：默认是 Nearest，斜放时会起严重锯齿。
+    // **整层不旋转**：平铺的 tile 与单个的内容块都已按角度预旋转好、并裁在图层内，
+    // 所以单个与平铺走同一条「整数平移 + 手写 source-over」路径。
+    // 曾经单个把整层交给 tiny-skia 的 pattern 管线旋转合成（150 万像素 200ms），
+    // 而平铺曾把整层转 45°，结果内容溢出框（用户反馈「铺满了整个截图区域」）。
     let opacity = alpha.clamp(0.0, 1.0);
-    if *tile {
-        // 平铺：平移落位，手写合成比 pattern 管线快一个数量级（见 `blend`）。
-        // **不传块掩码**：平铺铺满整片时几乎每块都有墨，建掩码（要扫一遍图层）只是白花钱。
-        // 降分辨率预览时必须**放大**回目标尺寸，否则画面缩成左上角一小块。
-        if k < 1.0 {
-            let (dw, dh) = (cw.round() as i32, ch.round() as i32);
-            blend_sprite_scaled(
-                pixmap,
-                &layer,
-                lx0.round() as i32,
-                ly0.round() as i32,
-                dw,
-                dh,
-                opacity,
-                None,
-            );
-        } else {
-            blend_sprite(pixmap, &layer, lx0.round() as i32, ly0.round() as i32, opacity, None);
-        }
-        return;
-    }
-    let rot = Transform::from_rotate_at(deg.to_degrees(), c.x, c.y);
-    let paint = PixmapPaint {
-        opacity,
-        quality: tiny_skia::FilterQuality::Bilinear,
-        ..Default::default()
-    };
-    pixmap.draw_pixmap(
-        lx0.round() as i32,
-        ly0.round() as i32,
-        layer.as_ref(),
-        &paint,
-        transform.pre_concat(rot),
-        None,
+    let (px, py) = (
+        lx0.round() as i32 + tx.round() as i32,
+        ly0.round() as i32 + ty.round() as i32,
     );
+    // **不传块掩码**：铺满整片时几乎每块都有墨，建掩码（要扫一遍图层）只是白花钱。
+    // 降分辨率预览时必须**放大**回目标尺寸，否则画面缩成左上角一小块。
+    if k < 1.0 {
+        let (dw, dh) = (cw.round() as i32, ch.round() as i32);
+        blend_sprite_scaled(pixmap, &layer, px, py, dw, dh, opacity, None);
+    } else {
+        blend_sprite(pixmap, &layer, px, py, opacity, None);
+    }
 }
 
 /// 图层缩放系数：只在「框的像素数超过 `MAX_LAYER_PIXELS`」时才 < 1。
@@ -270,6 +277,88 @@ mod tests {
         super::draw(pixmap, obj, transform, clip);
     }
 
+    /// 平铺相位平移（EDT-23）：图案真的错位，但**框内仍铺满**（覆盖范围不变，脏区不用改）。
+    #[test]
+    fn tiled_shift_moves_pattern_without_gaps() {
+        let mk = |(sx, sy): (f32, f32)| Object {
+            kind: Kind::Watermark {
+                a: Point::new(0.0, 0.0),
+                b: Point::new(400.0, 300.0),
+                angle: crate::editor::water::TILE_ANGLE,
+                alpha: 1.0,
+                tile: true,
+                content: Arc::new(WaterContent::Text {
+                    text: Arc::from("内测版"),
+                    font_family: Arc::from(crate::editor::DEFAULT_FONT_FAMILY),
+                    bold: true,
+                    italic: false,
+                }),
+                tune: crate::editor::water::DEFAULT_TUNE,
+                gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(sx, sy),
+            },
+            style: Style::new([255, 255, 255, 255], 2.0),
+        };
+        let render = |obj: &Object| {
+            let mut pm = Pixmap::new(400, 300).unwrap();
+            pm.fill(tiny_skia::Color::from_rgba8(0, 0, 0, 255));
+            draw(&mut pm, obj, Transform::identity());
+            pm
+        };
+        let a = render(&mk((0.0, 0.0)));
+        let b = render(&mk((97.0, 41.0)));
+        assert_ne!(a.data(), b.data(), "相位平移应改变图案位置");
+        // 铺满程度不变：墨迹覆盖率差 < 2%（同一阵列只是错位，不该出现空白带）
+        let ink = |pm: &Pixmap| pm.pixels().iter().filter(|p| p.red() > 8).count() as f32 / pm.pixels().len() as f32;
+        let (ka, kb) = (ink(&a), ink(&b));
+        assert!((ka - kb).abs() < 0.02, "铺满程度应不变：{ka:.3} vs {kb:.3}");
+    }
+
+    /// 导出烘焙的平移（EDT-23）：水印的对象坐标是**画布坐标**，烘焙时 `clip` 是裁剪图坐标，
+    /// 两者要对齐——否则带水印的复制 / 保存会整块贴到错位置（或根本不画）。
+    #[test]
+    fn bake_translates_watermark_into_crop() {
+        let obj = Object {
+            kind: Kind::Watermark {
+                a: Point::new(100.0, 100.0),
+                b: Point::new(260.0, 160.0),
+                angle: 0.0,
+                alpha: 1.0,
+                tile: false,
+                content: Arc::new(WaterContent::Text {
+                    text: Arc::from("W"),
+                    font_family: Arc::from(crate::editor::DEFAULT_FONT_FAMILY),
+                    bold: true,
+                    italic: false,
+                }),
+                tune: crate::editor::water::DEFAULT_TUNE,
+                gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
+            },
+            style: Style::new([255, 255, 255, 255], 2.0),
+        };
+        let mut pm = Pixmap::new(200, 100).unwrap();
+        pm.fill(tiny_skia::Color::from_rgba8(0, 0, 0, 255));
+        // 裁剪原点 (100,100)：水印框正好落在裁剪图的 (0,0)-(160,60)
+        crate::render::bake_objects(&mut pm, &[obj], (100, 100));
+        let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0u32, 0u32);
+        for (i, p) in pm.pixels().iter().enumerate() {
+            if p.red() <= 8 {
+                continue;
+            }
+            let (x, y) = (i as u32 % pm.width(), i as u32 / pm.width());
+            (x0, y0) = (x0.min(x), y0.min(y));
+            (x1, y1) = (x1.max(x), y1.max(y));
+        }
+        assert_ne!(x0, u32::MAX, "烘焙后应看到水印（平移丢失时会画到裁剪图外）");
+        // 位置也要对：只断言「有墨」的话，整体偏移一个量级也能通过
+        assert!(
+            x1 <= 160 && y1 <= 60,
+            "墨迹应落在裁剪图的水印框 (0,0)-(160,60) 内：({x0},{y0})-({x1},{y1})"
+        );
+        assert!(pm.pixel(199, 99).unwrap().red() < 8, "水印框外不应有墨");
+    }
+
     fn watermark(tile: bool, alpha: f32) -> Object {
         Object {
             kind: Kind::Watermark {
@@ -283,6 +372,7 @@ mod tests {
                 }),
                 tune: crate::editor::water::DEFAULT_TUNE,
                 gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
             },
             style: Style::new([255, 0, 0, 255], 2.0),
         }
@@ -337,6 +427,7 @@ mod tests {
                 }),
                 tune: crate::editor::water::DEFAULT_TUNE,
                 gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
             },
             style: Style::new([255, 255, 255, 255], 2.0),
         };
@@ -371,6 +462,7 @@ mod tests {
                 }),
                 tune: crate::editor::water::DEFAULT_TUNE,
                 gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
             },
             style: Style::new([255, 255, 255, 255], 2.0),
         };
@@ -410,6 +502,7 @@ mod tests {
                 }),
                 tune: crate::editor::water::DEFAULT_TUNE,
                 gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
             },
             style: Style::new([255, 255, 255, 255], 2.0),
         };
@@ -481,6 +574,7 @@ mod tests {
                         }),
                         tune,
                         gap: crate::editor::water::TILE_GAP,
+                        shift: Point::new(0.0, 0.0),
                     },
                     style: Style::new([255, 255, 255, 255], 2.0),
                 };
@@ -528,6 +622,7 @@ mod tests {
                 }),
                 tune: crate::editor::water::DEFAULT_TUNE,
                 gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
             },
             style: Style::new([255, 255, 255, 255], 2.0),
         };
@@ -599,6 +694,7 @@ mod tests {
                 }),
                 tune: crate::editor::water::DEFAULT_TUNE,
                 gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
             },
             style: Style::new([255, 90, 90, 255], 2.0),
         };
@@ -614,6 +710,7 @@ mod tests {
                 }),
                 tune: crate::editor::water::DEFAULT_TUNE,
                 gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
             },
             style: Style::new([255, 255, 255, 255], 2.0),
         };
@@ -678,6 +775,7 @@ mod tests {
                 }),
                 tune: crate::editor::water::DEFAULT_TUNE,
                 gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
             },
             style: Style::new([255, 0, 0, 255], 2.0),
         };
@@ -748,6 +846,7 @@ mod tests {
                 }),
                 tune: crate::editor::water::DEFAULT_TUNE,
                 gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
             },
             style: Style::new([255, 255, 255, 255], 2.0),
         };
@@ -787,6 +886,118 @@ mod tests {
         );
     }
 
+    /// 单个水印分块绘制与整张绘制逐像素一致的守门（EDT-23 性能修缮）。
+    /// 两个守卫：① 四组（图片/文字 × 0°/30°）；② 低分辨率预览（`k < 1`，缩放回贴路径）。
+    /// 背景：早先单个整框绘制，脏区再小也要把整张源图重采样一遍（release 650ms/帧）。
+    fn assert_single_clipped_matches(content: &Arc<WaterContent>, deg: f32) {
+        let obj = Object {
+            kind: Kind::Watermark {
+                a: Point::new(30.0, 20.0),
+                b: Point::new(330.0, 260.0),
+                angle: deg.to_radians(),
+                alpha: 0.6,
+                tile: false,
+                content: content.clone(),
+                tune: crate::editor::water::DEFAULT_TUNE,
+                gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
+            },
+            style: Style::new([255, 255, 255, 255], 2.0),
+        };
+        let mut full = Pixmap::new(400, 300).unwrap();
+        full.fill(tiny_skia::Color::from_rgba8(0, 0, 0, 255));
+        draw(&mut full, &obj, Transform::identity());
+        let mut parts = Pixmap::new(400, 300).unwrap();
+        parts.fill(tiny_skia::Color::from_rgba8(0, 0, 0, 255));
+        for clip in [(0, 0, 173, 300), (173, 0, 400, 131), (173, 131, 400, 300)] {
+            super::draw(&mut parts, &obj, Transform::identity(), clip);
+        }
+        let mut diff = 0usize;
+        for (a, b) in full.pixels().iter().zip(parts.pixels()) {
+            let d = |p: u8, q: u8| (p as i32 - q as i32).abs();
+            if d(a.red(), b.red()) > 2
+                || d(a.green(), b.green()) > 2
+                || d(a.blue(), b.blue()) > 2
+                || d(a.alpha(), b.alpha()) > 2
+            {
+                diff += 1;
+            }
+        }
+        assert!(diff < 40, "deg={deg} 分块与整张绘制差异过大：{diff} 像素");
+    }
+
+    /// 图片 / 文字 × 0° / 30°，分块与整张必须一致（裁图层的守门）。
+    #[test]
+    fn clipped_draw_matches_full_draw_single() {
+        let image = Arc::new(WaterContent::Image {
+            path: Arc::from("assets/reward-code.png"),
+        });
+        let text = Arc::new(WaterContent::Text {
+            text: Arc::from("内测版"),
+            font_family: Arc::from(crate::editor::DEFAULT_FONT_FAMILY),
+            bold: true,
+            italic: false,
+        });
+        for content in [image, text] {
+            for deg in [0.0f32, 30.0] {
+                assert_single_clipped_matches(&content, deg);
+            }
+        }
+    }
+
+    /// 低分辨率预览（`k < 1`）：分块合成与整张**不可能逐像素相等**——图层是 `k` 分辨率，
+    /// 放大回画布时采样网格按块边界对齐，相邻块的亚像素相位必然不同（预览模糊下不可见，
+    /// 停手 / 松手立即全质量重绘）。这里只守住「不出现空白带」，防预览期导出残片。
+    #[test]
+    fn low_res_preview_keeps_coverage() {
+        // panic 也要把预览开关恢复（thread_local，会影响同线程后续用例）
+        struct Guard;
+        impl Guard {
+            fn new() -> Self {
+                set_low_res_preview(true);
+                Self
+            }
+        }
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                set_low_res_preview(false);
+            }
+        }
+        let _g = Guard::new();
+        let obj = Object {
+            kind: Kind::Watermark {
+                a: Point::new(30.0, 20.0),
+                b: Point::new(330.0, 260.0),
+                angle: 0.0,
+                alpha: 1.0,
+                tile: false,
+                content: Arc::new(WaterContent::Image {
+                    path: Arc::from("assets/reward-code.png"),
+                }),
+                tune: crate::editor::water::DEFAULT_TUNE,
+                gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
+            },
+            style: Style::new([255, 255, 255, 255], 2.0),
+        };
+        let ink = |pm: &Pixmap| pm.pixels().iter().filter(|p| p.red() > 8).count();
+        let mut full = Pixmap::new(400, 300).unwrap();
+        full.fill(tiny_skia::Color::from_rgba8(0, 0, 0, 255));
+        draw(&mut full, &obj, Transform::identity());
+        let mut parts = Pixmap::new(400, 300).unwrap();
+        parts.fill(tiny_skia::Color::from_rgba8(0, 0, 0, 255));
+        for clip in [(0, 0, 173, 300), (173, 0, 400, 131), (173, 131, 400, 300)] {
+            super::draw(&mut parts, &obj, Transform::identity(), clip);
+        }
+        let (a, b) = (ink(&full), ink(&parts));
+        assert!(a > 0, "整张绘制应有墨");
+        let ratio = b as f32 / a as f32;
+        assert!(
+            (0.95..=1.05).contains(&ratio),
+            "分块合成的墨量应与整张接近（不能出现空白带）：{a} vs {b}"
+        );
+    }
+
     /// 脏区完全在框外时什么都不做（平铺水印铺满选区时，工具栏 / 提示区域的每帧重绘都要走这里）。
     #[test]
     fn clip_outside_box_draws_nothing() {
@@ -808,6 +1019,7 @@ mod tests {
                 }),
                 tune: crate::editor::water::DEFAULT_TUNE,
                 gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
             },
             style: Style::new([255, 0, 0, 255], 2.0),
         };
@@ -837,6 +1049,7 @@ mod tests {
                 }),
                 tune: crate::editor::water::DEFAULT_TUNE,
                 gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
             },
             style: Style::new([255, 255, 255, 255], 2.0),
         };

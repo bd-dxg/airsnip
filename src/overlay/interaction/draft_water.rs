@@ -34,6 +34,8 @@ pub(super) fn start(
         tile,
         tune,
         gap,
+        // 新建时图案相位归零（之后拖本体平移）
+        shift: Point::new(0.0, 0.0),
         content: Arc::new(content),
     }
 }
@@ -48,6 +50,7 @@ pub(super) fn update(draft: &Kind, end: Point) -> Option<Kind> {
         tile,
         tune,
         gap,
+        shift,
         content,
         ..
     } = draft
@@ -72,6 +75,7 @@ pub(super) fn update(draft: &Kind, end: Point) -> Option<Kind> {
         tile: *tile,
         tune: *tune,
         gap: *gap,
+        shift: *shift,
         content: content.clone(),
     })
 }
@@ -131,6 +135,7 @@ mod tests {
             }),
             tune: crate::editor::water::DEFAULT_TUNE,
             gap: crate::editor::water::TILE_GAP,
+            shift: Point::new(0.0, 0.0),
         }
     }
 
@@ -269,6 +274,7 @@ mod tests {
             }),
             tune: crate::editor::water::DEFAULT_TUNE,
             gap: crate::editor::water::TILE_GAP,
+            shift: Point::new(0.0, 0.0),
         };
         assert!(!wants_text_input(&obj(image)));
     }
@@ -287,6 +293,7 @@ mod tests {
             }),
             tune: crate::editor::water::DEFAULT_TUNE,
             gap: crate::editor::water::TILE_GAP,
+            shift: Point::new(0.0, 0.0),
         };
         // 图片不可用时 aspect 为 None → 退回自由拉伸（不 panic）
         let out = update(&kind, Point::new(100.0, 100.0)).unwrap();

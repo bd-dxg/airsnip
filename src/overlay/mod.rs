@@ -47,6 +47,7 @@ pub(crate) mod ui;
 mod uia;
 mod water;
 mod water_edit;
+mod water_preview;
 mod water_slider;
 mod wheel;
 mod wndproc;

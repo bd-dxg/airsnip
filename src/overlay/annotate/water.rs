@@ -14,7 +14,14 @@ impl super::super::Overlay {
                 self.set_water_tile(tile);
             }
             toolbar::Action::WaterPickImage => {
-                self.water_pick_image();
+                // 显式「换图…」：只对**选中的图片水印**生效（换它那张图）；
+                // 选中文字水印 / 没选中时只准备「下次新建用的图」，绝不把文字内容静默覆盖成图片
+                let apply = matches!(
+                    self.selected_object().map(|o| &o.kind),
+                    Some(crate::editor::Kind::Watermark { content, .. })
+                        if matches!(content.as_ref(), crate::editor::WaterContent::Image { .. })
+                );
+                self.water_pick_image(apply);
             }
             _ => return false,
         }

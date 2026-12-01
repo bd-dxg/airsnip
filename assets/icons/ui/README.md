@@ -42,6 +42,10 @@ v0.6.0 起整套图标统一取自 Material Symbols，它们的网格与线宽�
 它的 outlined 版笔身是细线框，在 26px / 浅色主题下几乎消失（实测 20px 下只剩底线），
 填充变体才是可读的。其他图标保持 outlined。
 
+**项目自制**：`toolbar/watermark.svg` 不取自 Material Symbols，是项目自绘的图形（EDT-23），
+与仓库同授权（GPL-3.0-only），viewBox 为 `0 0 1024 1024`。自制素材同样要满足上面的文件规格
+（只留 `<path>` + `fill="currentColor"`，去掉水印工具导出的 `width`/`height`/`class`/`id`）。
+
 > **待办：`line` / `ellipse` 目前是占位图标**（手写几何路径，仅满足下方文件规格与墨水率区间），
 > 尚未取自 Material Symbols。issue #134 先交付功能，图标待后续替换为同套素材，并同步更新本表。
 > `freehand` 已用 Material Symbols 的 `draw`（笔 + 手绘轨迹）。
@@ -60,6 +64,7 @@ v0.6.0 起整套图标统一取自 Material Symbols，它们的网格与线宽�
 | `toolbar/line.svg` | **占位**（待替换） |
 | `toolbar/ellipse.svg` | **占位**（待替换） |
 | `toolbar/freehand.svg` | `draw`（笔 + 手绘轨迹，Material Symbols） |
+| `toolbar/watermark.svg` | **项目自制**（EDT-23，非 Material Symbols） |
 | `toolbar/fill.svg` | `format_color_fill` |
 | `toolbar/undo.svg` / `redo.svg` | `undo` / `redo` |
 | `toolbar/pin.svg` | `push_pin` |
@@ -93,11 +98,11 @@ v0.6.0 起整套图标统一取自 Material Symbols，它们的网格与线宽�
 | line | 18.0 | cross | 25.4 |
 | ellipse | 25.1 | pin | 14.8 |
 | freehand | 16.1 | longshot | 12.4 |
-| fill | 27.2 | | |
-| undo / redo | 27.2 | | |
+| fill | 27.2 | watermark | 28.6 |
+| undo / redo | 27.2 | quick_save | 26.0 |
 | delete | 29.0 | | |
 
-全组落在 11.8%～37.6%，均在测试区间（5%～48%）内。三个新增工具里 `freehand`（16.1%）
+全组落在 11.8%～37.6%，均在测试区间（5%～48%）内（`watermark` 28.6% 与 `copy` / `number` 同档）。三个新增工具里 `freehand`（16.1%）
 明显轻于邻居（它是 Material 的 `draw`，笔身细），但仍在 `pin` / `check` / `longshot` 一带，
 未做 `optical_scale` 调整；`line` / `ellipse` 是占位几何，换成 Material Symbols 的
 `straighten` / `circle` 后需重新测量并更新本表。个别图标用

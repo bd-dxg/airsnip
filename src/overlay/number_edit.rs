@@ -29,7 +29,7 @@ impl super::Overlay {
                 }
                 crate::editor::WaterContent::Image { .. } => {
                     self.selected = Some(i);
-                    self.water_pick_image();
+                    self.water_pick_image(true);
                     true
                 }
             },

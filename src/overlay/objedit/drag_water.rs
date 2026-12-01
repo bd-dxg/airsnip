@@ -10,6 +10,51 @@ use crate::editor::{Kind, Object, Point, water};
 use super::water::water_frame;
 use super::{ObjHandle, resized, resized_aspect};
 
+/// 平铺水印是否为平铺（框恒等于选区，动不了）。非水印 / 单个水印均返回 `false`。
+pub(super) fn is_tiled(kind: &Kind) -> bool {
+    matches!(kind, Kind::Watermark { tile: true, .. })
+}
+
+/// 平移**平铺图案的相位**（画布像素）。返回是否已处理：
+/// 平铺的框=选区、拖不动，所以「移动平铺」改的是阵列起点（用户反馈「平铺只能旋转不能移动」）；
+/// 非平铺水印返回 `false`，调用方继续走通用平移。
+pub(super) fn shift_phase(obj: &mut Object, dx: f32, dy: f32) -> bool {
+    let Kind::Watermark { tile: true, shift, .. } = &mut obj.kind else {
+        return false;
+    };
+    *shift = Point::new(shift.x + dx, shift.y + dy);
+    true
+}
+
+/// 这次拖动要不要开低分辨率预览（`render::set_low_res_preview`）：
+/// 旋转改内容角度、平铺移动改整片相位、**水印缩放**改框尺寸（内容块缓存每帧失效，
+/// 每帧都要对整张源图重采样——实测 release 约 400ms/帧）。
+/// 单个水印的平移不改尺寸，缓存命中，不用降分辨率。
+pub(super) fn wants_low_res(kind: &Kind, handle: super::ObjHandle) -> bool {
+    let Kind::Watermark { tile, .. } = kind else {
+        return false;
+    };
+    if handle == super::ObjHandle::Rotate {
+        return true;
+    }
+    if *tile {
+        // 平铺：只有框恒等于选区，移动改的是相位
+        return handle == super::ObjHandle::Move;
+    }
+    // 单个：八向缩放（拖动中框尺寸逐帧变）
+    matches!(
+        handle,
+        super::ObjHandle::N
+            | super::ObjHandle::S
+            | super::ObjHandle::E
+            | super::ObjHandle::W
+            | super::ObjHandle::NE
+            | super::ObjHandle::NW
+            | super::ObjHandle::SE
+            | super::ObjHandle::SW
+    )
+}
+
 /// 旋转手柄：角度 = **按下时的角度** + 指针相对按下点的方位角增量，`Shift` 吸附 15°。
 /// 用增量而不是绝对方位（早先的写法）：平铺的旋转手柄站在框顶边正上方（框恒定水平），
 /// 而阵列方向可以是任意角度，若用绝对方位，刚按住手柄就会被拉回 0°。
@@ -82,9 +127,51 @@ mod tests {
                 }),
                 tune: crate::editor::water::DEFAULT_TUNE,
                 gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
             },
             style: Style::new([255, 0, 0, 255], 2.0),
         }
+    }
+
+    /// 平铺拖动：只改图案相位（`shift`），框 `a`/`b` 与角度不变；
+    /// 单个水印返回 `false`（由调用方走通用平移）。
+    #[test]
+    fn tiled_move_shifts_phase_only() {
+        let mut tiled = water(0.0);
+        if let Kind::Watermark { tile, .. } = &mut tiled.kind {
+            *tile = true;
+        }
+        let orig = tiled.clone();
+        assert!(is_tiled(&orig.kind));
+
+        let mut obj = orig.clone();
+        assert!(shift_phase(&mut obj, 12.0, -7.0));
+        let Kind::Watermark { a, b, angle, shift, .. } = &obj.kind else {
+            panic!("应仍是水印");
+        };
+        let Kind::Watermark {
+            a: oa,
+            b: ob,
+            angle: oa_angle,
+            ..
+        } = &orig.kind
+        else {
+            panic!("应仍是水印");
+        };
+        assert_eq!((a, b), (oa, ob), "平铺拖动不应移动框（框恒等于选区）");
+        assert_eq!(angle, oa_angle, "平移不改阵列方向");
+        assert_eq!(*shift, Point::new(12.0, -7.0));
+        // 连续拖动是累加（调用方每帧从 orig 重算，这里验证累加语义）
+        assert!(shift_phase(&mut obj, 1.0, 1.0));
+        let Kind::Watermark { shift, .. } = &obj.kind else {
+            panic!("应仍是水印");
+        };
+        assert_eq!(*shift, Point::new(13.0, -6.0));
+
+        // 单个水印不接管：调用方继续走通用平移
+        let mut single = water(0.0);
+        assert!(!shift_phase(&mut single, 5.0, 5.0));
+        assert!(!is_tiled(&single.kind));
     }
 
     /// 旋转：指针绕中心转多少度，框就转多少度（增量），`Shift` 吸附到 15° 倍数。

@@ -159,6 +159,10 @@ pub enum Kind {
         tune: f32,
         /// 平铺间距系数：相邻内容中心距离 = 内容尺寸 × 它（单个水印不用）。
         gap: f32,
+        /// 平铺图案的相位偏移（画布像素，相对框中心；单个恒 `(0,0)`）：
+        /// 平铺的框恒等于选区、动不了，所以「移动平铺」改的是它——框不变、阵列起点跟着鼠标走
+        /// （用户反馈「平铺只能旋转不能移动位置」）。
+        shift: Point,
         content: Arc<WaterContent>,
     },
 }
@@ -534,6 +538,7 @@ mod tests {
                 }),
                 tune: crate::editor::water::DEFAULT_TUNE,
                 gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
             },
             style: Style::new([255, 0, 0, 255], 2.0),
         };

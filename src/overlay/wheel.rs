@@ -179,6 +179,11 @@ impl super::Overlay {
         if !changed {
             return;
         }
+        // EDT-23：水印滚轮调字号 / 缩放框会让内容块缓存失效（源图重采样 / DirectWrite 栅格化），
+        // 滚动期间先降分辨率，停手 250ms 后恢复（见 `water_preview`）
+        if matches!(self.doc.objects().get(i).map(|o| &o.kind), Some(Kind::Watermark { .. })) {
+            self.begin_water_preview();
+        }
         let after = self.selected_clip();
         let dirty = union_rect(before, after);
         if let Some(d) = dirty {

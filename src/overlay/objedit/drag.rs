@@ -15,9 +15,9 @@ impl super::super::Overlay {
         };
         self.set_selected(Some(index));
         self.doc.begin();
-        // 旋转拖动期间用低分辨率预览（API 见 `render::watermark::set_low_res_preview`）：
-        // 旋转会改变整片内容朝向，脏区必然是整个选区，全分辨率每帧要秒级。
-        if handle == ObjHandle::Rotate {
+        // 旋转 / 平铺移动 / 水印缩放都靠低分辨率预览换帧率（见 `drag_water::wants_low_res`）：
+        // 脏区都是整个选区，且缩放会让内容块缓存逐帧失效
+        if super::drag_water::wants_low_res(&obj.kind, handle) {
             crate::render::set_low_res_preview(true);
         }
         self.obj_drag = Some(ObjDrag {
@@ -84,7 +84,10 @@ impl super::super::Overlay {
                     // Shift：锁定到位移较大的轴
                     let (dx, dy) = if shift { lock_axis(dx, dy) } else { (dx, dy) };
                     obj.kind = orig.kind.clone();
-                    obj.kind.remap(frame, shifted_frame(frame, sel, dx, dy));
+                    // EDT-23：平铺水印的框恒等于选区（拖不动），改的是图案相位
+                    if !super::drag_water::shift_phase(obj, dx as f32, dy as f32) {
+                        obj.kind.remap(frame, shifted_frame(frame, sel, dx, dy));
+                    }
                 }
                 // 圆角控制柄（EDT-1）：朝矩形中心拖变大、朝角拖变小（控制柄代表圆弧本身）。
                 // 每帧从按下时的半径重算，避免逐帧增量累积误差。
@@ -118,7 +121,9 @@ impl super::super::Overlay {
         }
         // 旋转会大幅改变包围盒（90° 时宽高互换），只重绘旧 + 新 AABB 的并集可能残留，
         // 按整个选区外扩一档重绘；其余手柄仍用精确的旧/新包围盒。
-        if matches!(handle, ObjHandle::Rotate) {
+        // 平铺水印的「移动」改的是图案相位（框不变），同样要整片重绘。
+        if matches!(handle, ObjHandle::Rotate) || (handle == ObjHandle::Move && super::drag_water::is_tiled(&orig.kind))
+        {
             if let Some(sel) = self.selection {
                 let pad = self.dirty_pad();
                 self.repaint(expand_rect(sel, pad));
@@ -132,8 +137,8 @@ impl super::super::Overlay {
         let Some(d) = self.obj_drag.take() else {
             return;
         };
-        // 退出低分辨率预览，并整片重绘一次拿回清椀的成品
-        if d.handle == ObjHandle::Rotate {
+        // 退出低分辨率预览，并整片重绘一次拿回清晰的成品
+        if super::drag_water::wants_low_res(&d.orig.kind, d.handle) {
             crate::render::set_low_res_preview(false);
             if let Some(sel) = self.selection {
                 let pad = self.dirty_pad();
@@ -146,35 +151,8 @@ impl super::super::Overlay {
         }
     }
 
-    /// 方向键微调选中对象（EDT-7）：`dx`/`dy` 为像素增量（1px，Shift 5px）。
-    /// 与拖动一致地限制在选区内；每次按键 = 一步撤销。
-    pub(in crate::overlay) fn nudge_object(&mut self, dx: i32, dy: i32) {
-        let Some(i) = self.selected else {
-            return;
-        };
-        let Some(sel) = self.selection else {
-            return;
-        };
-        let before = self.selected_clip();
-        self.doc.begin();
-        let changed = {
-            let obj = &mut self.doc.objects_mut()[i];
-            let frame = obj.bounds();
-            let target = shifted_frame(frame, sel, dx, dy);
-            let (mx, my) = (target.x0 - frame.x0, target.y0 - frame.y0);
-            let moved = mx.abs() > 0.01 || my.abs() > 0.01;
-            if moved {
-                obj.kind.translate(mx, my);
-            }
-            moved
-        };
-        self.doc.commit(changed);
-        if changed {
-            self.repaint_selected(before);
-        }
-    }
+    /// 方向键微调选中对象（EDT-7）：见 `nudge`。
 
-    /// 工具栏样式（颜色 / 填充）实时作用于选中对象（EDT-7）。
     /// 线宽 / 字号 / 模糊半径由滚轮直接调整（见 `pick::on_mouse_wheel`）；
     /// 圆角由对象内侧角的控制柄拖动调整（EDT-1，见 `objedit`）。
     pub(in crate::overlay) fn style_selected(&mut self) {
@@ -259,7 +237,7 @@ impl super::super::Overlay {
     }
 
     /// 选中对象变化后的重绘：旧区 + 新区（手柄在包围盒外扩范围内）。
-    fn repaint_selected(&mut self, before: Option<SelRect>) {
+    pub(super) fn repaint_selected(&mut self, before: Option<SelRect>) {
         if let Some(d) = union_rect(before, self.selected_clip()) {
             self.repaint(expand_rect(d, 10));
         }
@@ -280,7 +258,7 @@ fn clamp_point(sel: SelRect, p: Point) -> Point {
 }
 
 /// 整体移动后的包围盒（整框限制在选区内；对象比选区大时取可动范围的另一端，不报错）。
-fn shifted_frame(frame: Bounds, sel: SelRect, dx: i32, dy: i32) -> Bounds {
+pub(super) fn shifted_frame(frame: Bounds, sel: SelRect, dx: i32, dy: i32) -> Bounds {
     let (dx, dy) = (dx as f32, dy as f32);
     let lo_x = sel.x as f32 - frame.x0;
     let hi_x = (sel.x + sel.w) as f32 - frame.x1;
