@@ -95,6 +95,8 @@ impl super::Overlay {
         let r = self.expand_for_objects(r);
         let r = self.expand_for_selected(r);
         let r = self.expand_for_hint(r);
+        // 工具栏 / 弹出面板 / 提示 / 尺寸提示是整块绘制的：相交就必须整块上屏（issue #222）
+        let r = self.expand_for_chrome(r);
         let (w, h) = (self.display.width() as i32, self.display.height() as i32);
         let x0 = r.x.clamp(0, w);
         let y0 = r.y.clamp(0, h);
