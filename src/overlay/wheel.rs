@@ -30,9 +30,17 @@ impl super::Overlay {
                 return;
             }
             if let Some(edit) = self.text_edit.as_mut() {
+                let before = edit.font_size;
                 edit.font_size = (edit.font_size + step).clamp(10.0, 96.0);
                 self.font_size = edit.font_size;
+                let changed = edit.font_size != before;
                 self.repaint_text_edit();
+                // 输入态下第二行读的是 `edit.font_size`（`font_state` 第一优先级），
+                // 而 `repaint_text_edit` 的脏区不含工具栏：不补这一下，数字不动（issue #222 同族）。
+                // 夹在 10 / 96 上时值没变，不必整条工具栏重绘。
+                if changed {
+                    self.repaint_toolbar_chrome();
+                }
             }
             return;
         }
