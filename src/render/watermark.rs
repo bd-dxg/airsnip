@@ -136,13 +136,23 @@ pub(super) fn draw(pixmap: &mut Pixmap, obj: &Object, transform: Transform, clip
     // 降分辨率时原点还要对齐到**图层像素网格**（`k` 的整数倍）：否则同一内容在整屏重绘与
     // 分块重绘里落在不同的亚像素相位上，`round` 后差 1 图层像素（`k`=0.22 时就是 4~5 画布像素，
     // 拖动预览的块边界会露缝）。
+    //
+    // 图层的**内容范围**与框不一定重合：平铺的框恒水平、内容裁在框内，就是框本身；
+    // 单个的内容按角度旋转，斜排后必然伸出**未旋转**的框（框高 0.8 倍字号的文字转 30° 就顶出去半行）——
+    // 按框裁会把字的两端切平（用户反馈「单个文字水印旋转时文字被裁切」）。单个因此取旋转后 AABB，
+    // 再多给 2px：预旋转内容块比精确 AABB 略胖（`rotate_pixmap` 各边留 1px 余量）。
+    let (fx0, fy0, fx1, fy1) = if *tile {
+        (x0, y0, x1, y1)
+    } else {
+        (area.x0 - 2.0, area.y0 - 2.0, area.x1 + 2.0, area.y1 + 2.0)
+    };
     let snap_floor = |v: f32| if k < 1.0 { (v * k).floor() / k } else { v };
     let snap_ceil = |v: f32| if k < 1.0 { (v * k).ceil() / k } else { v };
     let (lx0, ly0, lx1, ly1) = (
-        snap_floor((clip.0 as f32).max(x0)).max(x0),
-        snap_floor((clip.1 as f32).max(y0)).max(y0),
-        snap_ceil((clip.2 as f32).min(x1)).min(x1),
-        snap_ceil((clip.3 as f32).min(y1)).min(y1),
+        snap_floor((clip.0 as f32).max(fx0)).max(fx0),
+        snap_floor((clip.1 as f32).max(fy0)).max(fy0),
+        snap_ceil((clip.2 as f32).min(fx1)).min(fx1),
+        snap_ceil((clip.3 as f32).min(fy1)).min(fy1),
     );
     let (cw, ch) = (lx1 - lx0, ly1 - ly0);
     if cw < 1.0 || ch < 1.0 {
@@ -884,6 +894,76 @@ mod tests {
             "平铺分块绘制与整张绘制应几乎逐像素一致：{} 个不同，{bad:?}",
             diff.len()
         );
+    }
+
+    /// 用户反馈回归（EDT-23）：单个文字水印**旋转后不能被框边裁掉**。
+    /// 旋转让斜排文字伸出未旋转的框（框高 0.8 倍字号的一行字转 30° 就顶出去半行），
+    /// 图层矩形原先取「框 ∩ 脏区」，于是字的两端被切平。
+    fn assert_rotated_single_not_cropped(content: &WaterContent, deg: f32) {
+        let obj = Object {
+            kind: Kind::Watermark {
+                a: Point::new(100.0, 100.0),
+                b: Point::new(300.0, 180.0),
+                angle: deg.to_radians(),
+                alpha: 1.0,
+                tile: false,
+                content: Arc::new(content.clone()),
+                tune: crate::editor::water::DEFAULT_TUNE,
+                gap: crate::editor::water::TILE_GAP,
+                shift: Point::new(0.0, 0.0),
+            },
+            style: Style::new([255, 255, 255, 255], 2.0),
+        };
+        let mut pm = Pixmap::new(400, 300).unwrap();
+        pm.fill(tiny_skia::Color::from_rgba8(0, 0, 0, 255));
+        draw(&mut pm, &obj, Transform::identity());
+        let w = pm.width() as i32;
+        let outside = pm
+            .pixels()
+            .iter()
+            .enumerate()
+            .filter(|(i, p)| {
+                let (x, y) = (*i as i32 % w, *i as i32 / w);
+                let in_box = (100..=300).contains(&x) && (100..=180).contains(&y);
+                p.red() > 40 && !in_box
+            })
+            .count();
+        assert!(outside > 0, "deg={deg}: 旋转后的内容应伸出未旋转的框（被框边裁掉了）");
+        // 也不能溢出得漫天都是：留在旋转后 AABB 里（含内容块 1~2px 余量）
+        let mut x0 = f32::INFINITY;
+        let mut x1 = f32::NEG_INFINITY;
+        let mut y0 = f32::INFINITY;
+        let mut y1 = f32::NEG_INFINITY;
+        for (i, p) in pm.pixels().iter().enumerate() {
+            if p.red() <= 40 {
+                continue;
+            }
+            let (x, y) = (i as f32 % w as f32, i as f32 / w as f32);
+            (x0, x1) = (x0.min(x), x1.max(x));
+            (y0, y1) = (y0.min(y), y1.max(y));
+        }
+        let area =
+            crate::editor::water::rotated_bounds(Point::new(100.0, 100.0), Point::new(300.0, 180.0), deg.to_radians());
+        assert!(
+            x0 >= area.x0 - 4.0 && y0 >= area.y0 - 4.0 && x1 <= area.x1 + 4.0 && y1 <= area.y1 + 4.0,
+            "deg={deg}: 墨迹应留在旋转后的 AABB 内：({x0},{y0})-({x1},{y1}) vs {area:?}"
+        );
+    }
+
+    /// 旋转后单个文字 / 图片水印都不能被框边裁掉（用户反馈「旋转时文字被裁切」）。
+    #[test]
+    fn rotated_single_watermark_is_not_cropped_by_its_box() {
+        let text = WaterContent::Text {
+            text: Arc::from("内测版 · 请勿外传"),
+            font_family: Arc::from(crate::editor::DEFAULT_FONT_FAMILY),
+            bold: true,
+            italic: false,
+        };
+        let image = WaterContent::Image {
+            path: Arc::from("assets/reward-code.png"),
+        };
+        assert_rotated_single_not_cropped(&text, 30.0);
+        assert_rotated_single_not_cropped(&image, 30.0);
     }
 
     /// 单个水印分块绘制与整张绘制逐像素一致的守门（EDT-23 性能修缮）。
