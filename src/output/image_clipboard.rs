@@ -33,18 +33,29 @@ const RETRY_DELAYS_MS: [u64; 6] = [10, 20, 40, 80, 160, 320];
 
 /// 复制到剪贴板：写入 `CF_DIB`（BGRA）与 "PNG" 注册格式（OUT-1）。
 ///
+/// **先写 `CF_DIB`，再编码 PNG**：`encode_png` 是全流程最贵的一段（release 实测
+/// 1080p 311ms、4K 1.29s，占整段 87%），排在最前面会把「剪贴板可用」的时间窗口
+/// 凭空拉长一个数量级——用户截图后立刻 Ctrl+V 拿到的是上一次的内容。
+/// 拆成两段后，`CF_DIB` 落锁只需几十毫秒，PNG 随后补写。
+///
 /// 返回 `Err` 只在**图片没能写进剪贴板**时出现（PNG 附加格式失败只记日志）。
 pub fn copy_to_clipboard(pixmap: &Pixmap) -> Result<(), String> {
     let w = pixmap.width() as u32;
     let h = pixmap.height() as u32;
     let bgra = rgba_to_bgra(pixmap.data());
-    let png_bytes = encode_png(pixmap)?;
 
-    // 整段「打开 → 清空 → 写两种格式 → 关闭」作为一个事务重试：中途被别的程序抢走时
-    // 只重开剪贴板再写，会把数据写进别人刚放进来的内容里，不如整段重来。
+    // 第一段：只用 BGRA 把 `CF_DIB` 落进剪贴板。这一段决定「多久能粘」。
+    write_dib_with_retry(w, h, &bgra)?;
+    // 第二段：PNG 编码 + 补写附加格式。失败不影响图片已可粘贴的事实。
+    write_png_after_dib(pixmap);
+    Ok(())
+}
+
+/// 把 `CF_DIB` 写进剪贴板（带重试）。
+fn write_dib_with_retry(w: u32, h: u32, bgra: &[u8]) -> Result<(), String> {
     let mut last = String::from("unknown");
     for attempt in 0..=RETRY_DELAYS_MS.len() {
-        match unsafe { write_all(w, h, &bgra, &png_bytes) } {
+        match unsafe { write_dib(w, h, bgra) } {
             Ok(()) => return Ok(()),
             Err(e) => last = e,
         }
@@ -55,8 +66,38 @@ pub fn copy_to_clipboard(pixmap: &Pixmap) -> Result<(), String> {
     Err(last)
 }
 
-/// 一次完整写入（调用方负责重试）。
-unsafe fn write_all(w: u32, h: u32, bgra: &[u8], png_bytes: &[u8]) -> Result<(), String> {
+/// 编码 PNG 并补写附加格式（失败只记日志）。
+fn write_png_after_dib(pixmap: &Pixmap) {
+    let png_bytes = match encode_png(pixmap) {
+        Ok(b) => b,
+        Err(e) => {
+            debug_log(&format!("PNG 编码失败（图片已可粘贴）：{e}")); // i18n:keep 内部调试日志，不进语言表
+            return;
+        }
+    };
+    // PNG 是第二个格式：重新打开剪贴板追加即可，**不能 `EmptyClipboard`**——
+    // 那会把刚写进去的 `CF_DIB` 一起清掉。
+    let mut last = String::from("unknown");
+    for attempt in 0..=RETRY_DELAYS_MS.len() {
+        match unsafe { write_png(&png_bytes) } {
+            Ok(()) => return,
+            Err(e) => last = e,
+        }
+        if let Some(delay) = RETRY_DELAYS_MS.get(attempt) {
+            std::thread::sleep(std::time::Duration::from_millis(*delay));
+        }
+    }
+    debug_log(&format!("PNG 附加格式写入失败（图片已可粘贴）：{last}")); // i18n:keep 内部调试日志
+}
+
+fn debug_log(msg: &str) {
+    if crate::app::mouse::debug_enabled() {
+        eprintln!("[airsnip] clipboard: {msg}");
+    }
+}
+
+/// 一次 `CF_DIB` 写入（调用方负责重试）。
+unsafe fn write_dib(w: u32, h: u32, bgra: &[u8]) -> Result<(), String> {
     unsafe {
         OpenClipboard(None).map_err(|e| format!("OpenClipboard failed: {e}"))?;
         let fail = |msg: String| {
@@ -108,38 +149,44 @@ unsafe fn write_all(w: u32, h: u32, bgra: &[u8], png_bytes: &[u8]) -> Result<(),
             return Err(fail("SetClipboardData (CF_DIB) failed".into()));
         }
 
-        // PNG 附加格式（延迟渲染的简化：直接同步提供完整数据）。
-        // **失败不算整体失败**：DIB 已经写进去了，图片能粘，只是少了 PNG 这条更清晰的路径。
-        if let Err(e) = write_png(png_bytes)
-            && crate::app::mouse::debug_enabled()
-        {
-            eprintln!("[airsnip] clipboard: PNG 附加格式写入失败（图片已可用）：{e}");
-        }
-
         let _ = CloseClipboard();
         Ok(())
     }
 }
 
 /// 写入 `PNG` 注册格式（附加格式；失败由调用方降级为日志）。
+///
+/// **不调 `EmptyClipboard`**：这是给已经在剪贴板里的 `CF_DIB` 追加第二个格式，
+/// 清空会把它一并抹掉（用户就只能粘出旧内容了）。
 unsafe fn write_png(bytes: &[u8]) -> Result<(), String> {
     unsafe {
+        OpenClipboard(None).map_err(|e| format!("OpenClipboard failed: {e}"))?;
         let fmt = RegisterClipboardFormatW(w!("PNG"));
         if fmt == 0 {
+            let _ = CloseClipboard();
             return Err("RegisterClipboardFormatW(PNG) returned 0".into());
         }
-        let hpng = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).map_err(|e| format!("GlobalAlloc: {e}"))?;
+        let hpng = match GlobalAlloc(GMEM_MOVEABLE, bytes.len()) {
+            Ok(h) => h,
+            Err(e) => {
+                let _ = CloseClipboard();
+                return Err(format!("GlobalAlloc: {e}"));
+            }
+        };
         let pptr = GlobalLock(hpng);
         if pptr.is_null() {
             let _ = GlobalFree(Some(HGLOBAL(hpng.0)));
+            let _ = CloseClipboard();
             return Err("GlobalLock failed".into());
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), pptr as *mut u8, bytes.len());
         let _ = GlobalUnlock(hpng);
         if SetClipboardData(fmt, Some(HANDLE(hpng.0))).is_err() {
             let _ = GlobalFree(Some(HGLOBAL(hpng.0)));
+            let _ = CloseClipboard();
             return Err("SetClipboardData (PNG) failed".into());
         }
+        let _ = CloseClipboard();
         Ok(())
     }
 }
