@@ -63,8 +63,10 @@ pub struct Panel {
     pub(super) main_hwnd: HWND,
     /// 捕获期间的 IME 上下文（禁输入法，防止按键被 IME 改写为 0xE5 之类的键码）。
     pub(super) ime_old: HIMC,
-    /// 开机自启真实状态（任务计划是否存在，SYS-4）。
-    pub autostart_on: bool,
+    /// 开机自启真实状态（SYS-4 / issue #242）：每次打开面板与切换开关后重新查询，
+    /// 不缓存、不依赖配置。开关显示值由 `shows_enabled()` 现算，
+    /// **不另存一份 bool**（两份状态迟早不同步）。
+    pub autostart_state: crate::app::autostart::AutostartState,
     /// 配置有改动、待立即应用（热键/主题即时生效，不等面板关闭）。
     pub(super) config_dirty: bool,
     /// 「我要反馈」的通知（SYS-8）：文案；存在期间面板底部显示一条带「打开反馈页」按钮的提示。
@@ -114,7 +116,7 @@ impl Panel {
             hwnd: HWND::default(),
             main_hwnd: HWND::default(),
             ime_old: HIMC(std::ptr::null_mut()),
-            autostart_on: false,
+            autostart_state: crate::app::autostart::AutostartState::NotSet,
             config_dirty: false,
             toast: None,
             editing: None,
@@ -147,6 +149,9 @@ impl Drop for Panel {
 /// 打开设置面板（主线程模态，阻塞到窗口关闭）。
 pub fn run(app: &mut App) {
     let hinstance = app.hinstance;
+    // 自启开关显示任务计划的**真实状态**，而非配置猜测（SYS-4 / issue #242）：
+    // 被禁用或路径失效在打开面板时就看得出来。只查一次（要起一个 schtasks 进程）。
+    let autostart_state = crate::app::autostart::query();
     let mut panel = Panel {
         palette: theme::palette(theme::resolve(app.config.theme)),
         config: app.config.clone(),
@@ -158,8 +163,7 @@ pub fn run(app: &mut App) {
         hwnd: HWND::default(),
         main_hwnd: app.hwnd,
         ime_old: HIMC(std::ptr::null_mut()),
-        // 自启开关显示任务计划真实状态，而非配置猜测（SYS-4）
-        autostart_on: crate::app::autostart::autostart_enabled(),
+        autostart_state,
         config_dirty: false,
         toast: None,
         editing: None,

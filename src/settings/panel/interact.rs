@@ -149,19 +149,29 @@ impl Panel {
             }
             RowId::Autostart => {
                 self.end_capture();
-                let next = !self.autostart_on;
-                if crate::app::autostart::set_autostart(next) {
-                    self.autostart_on = next;
-                    // 同步配置并标记立即应用（config.auto_start 与任务计划一致）
-                    self.config.auto_start = next;
-                    self.config_dirty = true;
-                } else {
-                    // 任务计划创建/删除失败（通常是权限不足）：弹窗反馈并维持现状
+                let next = !self.autostart_state.shows_enabled();
+                // 返回的是回读到的**真实状态**，不是「schtasks 是否返回 0」：
+                // 被安全软件立刻禁用 / 路径写错都会在这里暴露（issue #242）
+                self.autostart_state = crate::app::autostart::set_autostart(next);
+                // **两个方向都要报**，而且文案不同：只写「开失败要提示」的话，
+                // 关不掉时开关还是亮着、却不给反馈，用户以为关掉了（审查 P1）。
+                // 也不共用一条文案——「想开没开成」与「想关没关掉」说反了会误导。
+                if self.autostart_state.shows_enabled() != next {
+                    let key = if next {
+                        crate::i18n::SettingsKey::AutostartNotApplied
+                    } else {
+                        crate::i18n::SettingsKey::AutostartStillEnabled
+                    };
                     message_box(
-                        None,
-                        crate::i18n::SettingsKey::AutostartFailed.text(),
+                        Some(self.hwnd),
+                        &crate::i18n::fill(key.text(), &[("reason", &self.autostart_state.describe())]),
                         MB_OK | MB_ICONWARNING,
                     );
+                    // 模态框关掉后系统不会自动重绘面板：开关的新样子得靠这一下
+                    // （否则它停在旧状态，直到别的动作触发重绘）
+                    unsafe {
+                        let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(self.hwnd), None, false);
+                    }
                 }
             }
             RowId::ThemeFollow => {

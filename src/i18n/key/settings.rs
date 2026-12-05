@@ -195,5 +195,27 @@ keys!(
         /// 创建设置窗口失败（`{e}`）。
         WindowCreateFailed,
         AutostartFailed,
+        /// 自启已建任务但回读发现没生效（`{reason}` 为具体原因，SYS-4 / issue #242）。
+        AutostartNotApplied,
+        /// 想关掉自启但没关掉（`{reason}` 为当前真实状态）。
+        AutostartStillEnabled,
+        /// 自启状态：关（无任务计划），SYS-4。
+        AutostartStateNotSet,
+        /// 自启状态：开（任务就绪，路径一致）。
+        AutostartStateOk,
+        /// 自启状态：任务被禁用（多为安全软件所为）。
+        AutostartStateDisabled,
+        /// 自启状态：任务路径失效（`{actual}` 任务记的，`{expected}` 当前）。
+        AutostartStatePathMismatch,
+        /// 自启状态：任务缺少「登录时」触发器。
+        AutostartStateNoLogonTrigger,
+        /// 自启任务 XML 里没有可用的 Command。
+        AutostartStateNoCommand,
+        /// 自启任务文件存在但读不出来（权限不足 / 被锁）。
+        AutostartStateUnreadable,
+        /// 拿不到当前程序路径，不往任务里写坏路径。
+        AutostartStateNoExePath,
+        /// 建 / 删任务计划失败（权限不足 / 被策略限制）。
+        AutostartStateCommandFailed,
     }
 );

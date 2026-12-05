@@ -163,5 +163,20 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         AutostartFailed => {
             "開機自啟設定失敗：無法建立或刪除工作排程。\n請檢查是否被系統策略限制，或確認目前帳戶有權限管理工作排程。"
         }
+        AutostartNotApplied => {
+            "開機自啟沒設定成功：\n{reason}\n\n常見原因：安全軟體停用了啟動項，或程式換了位置。可以再關一次再打開，按目前路徑重建。"
+        }
+        AutostartStillEnabled => {
+            "開機自啟沒能關閉，現在仍然開著：\n{reason}\n\n如果要完全關閉，請在工作排程器裡手動刪除名為 airsnip 的工作。"
+        }
+        AutostartStateNotSet => "關（無工作排程）",
+        AutostartStateOk => "開（工作就緒，路徑一致）",
+        AutostartStateDisabled => "工作被停用（可能被安全軟體攔截）",
+        AutostartStatePathMismatch => "工作路徑失效（工作記的是 {actual}，目前是 {expected}）",
+        AutostartStateNoLogonTrigger => "工作缺少「登入時」觸發程序",
+        AutostartStateNoCommand => "工作中沒有可用的啟動命令",
+        AutostartStateUnreadable => "工作檔案存在但讀不出來（可能被安全軟體鎖定）",
+        AutostartStateNoExePath => "拿不到目前程式路徑，未寫入自啟工作",
+        AutostartStateCommandFailed => "無法建立或刪除工作排程（可能被系統策略限制或該帳戶無權管理）",
     }
 }

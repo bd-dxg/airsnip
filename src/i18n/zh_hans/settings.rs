@@ -164,5 +164,20 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         AutostartFailed => {
             "开机自启设置失败：无法创建或删除任务计划。\n请检查是否被系统策略限制，或确认当前账户有权限管理计划任务。"
         }
+        AutostartNotApplied => {
+            "开机自启没设置成功：\n{reason}\n\n常见原因：安全软件禁用了启动项，或程序换了位置。可以再关一次再打开，按当前路径重建。"
+        }
+        AutostartStillEnabled => {
+            "开机自启没能关闭，现在仍然开着：\n{reason}\n\n如果要彻底关闭，请在任务计划程序里手动删除名为 airsnip 的任务。"
+        }
+        AutostartStateNotSet => "关（无任务计划）",
+        AutostartStateOk => "开（任务就绪，路径一致）",
+        AutostartStateDisabled => "任务被禁用（可能被安全软件拦截）",
+        AutostartStatePathMismatch => "任务路径失效（任务记的是 {actual}，当前是 {expected}）",
+        AutostartStateNoLogonTrigger => "任务缺少「登录时」触发器",
+        AutostartStateNoCommand => "任务里没有可用的启动命令",
+        AutostartStateUnreadable => "任务文件存在但读不出来（可能被安全软件锁定）",
+        AutostartStateNoExePath => "拿不到当前程序路径，未写入自启任务",
+        AutostartStateCommandFailed => "无法创建或删除任务计划（可能被系统策略限制或该账户无权管理）",
     }
 }

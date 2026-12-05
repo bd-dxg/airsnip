@@ -168,5 +168,24 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         AutostartFailed => {
             "自動起動の設定に失敗しました：タスクスケジューラのタスクを作成または削除できません。\nグループポリシーで制限されていないか、このアカウントにタスクの管理権限があるかを確認してください。"
         }
+        AutostartNotApplied => {
+            "自動起動を設定できませんでした：\n{reason}\n\nよくある原因：セキュリティソフトがスタートアップを無効にした、またはプログラムの場所が変わった。一度オフにしてから再度オンにすると、現在のパスで作り直せます。"
+        }
+        AutostartStillEnabled => {
+            "自動起動を無効にできませんでした。現在も有効です：\n{reason}\n\n完全に無効にするには、タスクスケジューラで airsnip という名前のタスクを手動で削除してください。"
+        }
+        AutostartStateNotSet => "オフ（タスクなし）",
+        AutostartStateOk => "オン（タスクは準備完了、パス一致）",
+        AutostartStateDisabled => "タスクが無効化されています（セキュリティソフトに妨げられた可能性）",
+        AutostartStatePathMismatch => "タスクのパスが無効です（タスクは {actual}、現在は {expected}）",
+        AutostartStateNoLogonTrigger => "タスクに「ログオン時」のトリガーがありません",
+        AutostartStateNoCommand => "タスクに有効な起動コマンドがありません",
+        AutostartStateUnreadable => {
+            "タスクファイルは存在しますが読み取れません（セキュリティソフトにロックされている可能性）"
+        }
+        AutostartStateNoExePath => "現在のプログラムパスを取得できないため、自動起動タスクを書き込みませんでした",
+        AutostartStateCommandFailed => {
+            "タスクを作成または削除できません（グループポリシーで制限されているか、このアカウントに管理権限がない可能性）"
+        }
     }
 }

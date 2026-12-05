@@ -187,8 +187,6 @@ fn migrate_swatches(raw: Vec<[u8; 4]>) -> [[u8; 4]; crate::editor::SOLID_COUNT] 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    /// 开机自启开关。实际生效状态以注册表 Run 键 + StartupApproved 为准。
-    pub auto_start: bool,
     /// 界面语言（I18N-1，issue #151 / ADR 0047）：跟随系统 / 简体 / 繁體 / English / 日本語。
     /// **容错反序列化**（`LangPref`）：旧配置的 `zh-CN` 与未来未知值都不能让整份配置回退默认。
     pub language: LangPref,
@@ -248,7 +246,6 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            auto_start: false,
             language: LangPref::Auto,
             theme: ThemeSetting::Follow,
             hotkey: HotkeyConfig::default(),
