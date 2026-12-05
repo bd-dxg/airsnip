@@ -59,7 +59,7 @@ pub(super) fn on_context_menu(win: &mut PinWindow) {
                 std::thread::spawn(move || {
                     if let Err(e) = crate::output::copy_to_clipboard(&pm) {
                         crate::app::message_box(
-                            None,
+                            crate::app::main_window(),
                             &crate::i18n::fill(crate::i18n::OverlayKey::PinCopyFailed.text(), &[("e", &e.to_string())]),
                             MB_OK | MB_ICONERROR,
                         );

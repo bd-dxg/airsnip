@@ -28,6 +28,12 @@ pub(crate) fn window_start_ms() -> u128 {
     START.get_or_init(std::time::Instant::now).elapsed().as_millis()
 }
 
+/// 后台线程里的错误框挂到主窗口上：不挂 owner 的 `MessageBoxW` 是一个无主窗口，
+/// 既不置前也关不掉（长截图窗口已关，屏上干看着一个不知道从哪冒出来的框）。
+fn main_owner() -> Option<windows::Win32::Foundation::HWND> {
+    crate::app::main_window()
+}
+
 /// 长截图主流程：创建执行窗口阻塞运行，完成后复制到剪贴板并保存。
 /// 保存目标：用户点过「另存为」则写到所选路径；否则自动存到默认目录（PNG）。
 /// 两种情况都会复制到剪贴板（OUT-1）。
@@ -55,7 +61,7 @@ pub fn run(
                 crate::i18n::OverlayKey::OutputCopyFailed.text(),
                 &[("e", &e.to_string())],
             );
-            crate::app::message_box(None, &text, MB_OK | MB_ICONERROR);
+            crate::app::message_box(main_owner(), &text, MB_OK | MB_ICONERROR);
         }
         // 另存为：用户已选好路径与格式，不再额外往默认目录写一份
         let path = match save_as {
@@ -71,7 +77,7 @@ pub fn run(
                 crate::i18n::OverlayKey::OutputSaveFailed.text(),
                 &[("e", &e.to_string())],
             );
-            crate::app::message_box(None, &text, MB_OK | MB_ICONERROR);
+            crate::app::message_box(main_owner(), &text, MB_OK | MB_ICONERROR);
         }
     });
 }

@@ -174,6 +174,12 @@ pub fn icon_resource() -> PCWSTR {
     PCWSTR::from_raw(1 as *const u16)
 }
 
+/// 主窗口句柄（后台线程弹错误框时当 owner）。
+/// 不挂 owner 的 `MessageBoxW` 是一个无主窗口，既不置前也关不掉。
+pub fn main_window() -> Option<HWND> {
+    unsafe { FindWindowW(WINDOW_CLASS, None) }.ok()
+}
+
 /// 弹消息框（UTF-8 → UTF-16 缓冲随调用存活，避免临时指针悬垂）。
 /// `owner` 为 None 时使用当前活动窗口；`flags` 为 MB_* 组合。
 pub fn message_box(owner: Option<HWND>, text: &str, flags: MESSAGEBOX_STYLE) {

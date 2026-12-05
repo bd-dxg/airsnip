@@ -2,110 +2,21 @@
 //! 输出（OUT-1/2/3）：剪贴板 `CF_DIB` + `PNG` 格式、PNG/JPEG 文件保存。
 //! 编码调用方负责放到后台线程执行（OUT-2）。
 //! 快速保存（模板渲染 + 同名策略）在 `quick`（ADR 0041）。
+//! 图片剪贴板写在 `image_clipboard`（剪贴板竞争 / 重试 / PNG 降级见那里）。
 
 pub mod clipboard;
+mod image_clipboard;
 pub mod quick;
 pub mod recent;
 
+// 图片剪贴板（OUT-1）：`owner` 传剪贴板 owner 窗口，0 表示由内部回落到主窗口
+pub use image_clipboard::copy_to_clipboard;
 // 文本剪贴板（SYS-8 / ADR 0041）实现在 `clipboard`，这里保留原有调用路径
 pub use clipboard::{copy_text_to_clipboard, read_text_from_clipboard};
 
-use std::mem::size_of;
 use std::path::{Path, PathBuf};
 
 use tiny_skia::Pixmap;
-use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
-use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFOHEADER};
-use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
-};
-use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
-use windows::Win32::System::Ole::CF_DIB;
-use windows::core::w;
-
-/// 复制到剪贴板：写入 CF_DIB（BGRA）与 "PNG" 注册格式（OUT-1）。
-pub fn copy_to_clipboard(pixmap: &Pixmap) -> Result<(), String> {
-    let w = pixmap.width() as u32;
-    let h = pixmap.height() as u32;
-    let bgra = rgba_to_bgra(pixmap.data());
-    let png_bytes = encode_png(pixmap)?;
-
-    unsafe {
-        if OpenClipboard(None).is_err() {
-            return Err("OpenClipboard failed".into());
-        }
-        let fail = |msg: String| {
-            let _ = CloseClipboard();
-            msg
-        };
-
-        if EmptyClipboard().is_err() {
-            return Err(fail("EmptyClipboard failed".into()));
-        }
-
-        // CF_DIB：BITMAPINFOHEADER + BGRA 像素。
-        // 按「自下而上」（biHeight 为正）存储：这是 GDI 与主流截图工具的统一写法。
-        // 「自上而下」（biHeight 为负）虽合法，但部分应用的 DIB 解析器按正高度推算
-        // 行序与数据量，遇到负高度会判空而拒绝粘贴（如飞书）；biSizeImage 也一并填上，
-        // 避免依赖它的解析器把像素数据算成 0 字节。
-        let stride = w as usize * 4;
-        let header_size = size_of::<BITMAPINFOHEADER>() as usize;
-        let hdib = match GlobalAlloc(GMEM_MOVEABLE, header_size + bgra.len()) {
-            Ok(h) => h,
-            Err(e) => return Err(fail(format!("GlobalAlloc (CF_DIB) failed: {e}"))),
-        };
-        let ptr = GlobalLock(hdib);
-        if ptr.is_null() {
-            return Err(fail("GlobalLock (CF_DIB) failed".into()));
-        }
-        let header = BITMAPINFOHEADER {
-            biSize: header_size as u32,
-            biWidth: w as i32,
-            biHeight: h as i32, // 自下而上
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            biSizeImage: (stride * h as usize) as u32,
-            ..Default::default()
-        };
-        std::ptr::copy_nonoverlapping(&header as *const _ as *const u8, ptr as *mut u8, header_size);
-        // bgra 自顶向下排列，写入时逐行反转成自下而上。
-        let pixels = (ptr as *mut u8).add(header_size);
-        for y in 0..h as usize {
-            let src = bgra.as_ptr().add((h as usize - 1 - y) * stride);
-            std::ptr::copy_nonoverlapping(src, pixels.add(y * stride), stride);
-        }
-        let _ = GlobalUnlock(hdib);
-        if SetClipboardData(CF_DIB.0 as u32, Some(HANDLE(hdib.0))).is_err() {
-            // SetClipboardData 失败时剪贴板未接管句柄，必须自行释放
-            let _ = GlobalFree(Some(HGLOBAL(hdib.0)));
-            return Err(fail("SetClipboardData (CF_DIB) failed".into()));
-        }
-
-        // PNG 格式（延迟渲染的简化：直接同步提供完整数据）。
-        let fmt = RegisterClipboardFormatW(w!("PNG"));
-        if fmt == 0 {
-            return Err(fail("RegisterClipboardFormatW(PNG) returned 0".into()));
-        }
-        let hpng = match GlobalAlloc(GMEM_MOVEABLE, png_bytes.len()) {
-            Ok(h) => h,
-            Err(e) => return Err(fail(format!("GlobalAlloc (PNG) failed: {e}"))),
-        };
-        let pptr = GlobalLock(hpng);
-        if pptr.is_null() {
-            return Err(fail("GlobalLock (PNG) failed".into()));
-        }
-        std::ptr::copy_nonoverlapping(png_bytes.as_ptr(), pptr as *mut u8, png_bytes.len());
-        let _ = GlobalUnlock(hpng);
-        if SetClipboardData(fmt, Some(HANDLE(hpng.0))).is_err() {
-            let _ = GlobalFree(Some(HGLOBAL(hpng.0)));
-            return Err(fail("SetClipboardData (PNG) failed".into()));
-        }
-
-        let _ = CloseClipboard();
-        Ok(())
-    }
-}
 
 /// 保存像素为 PNG/JPEG/WebP（按扩展名决定格式，OUT-2/OUT-5）。
 /// 扩展名缺失或不受支持时报错：对话框允许手输文件名，静默按 PNG 写出会得到
@@ -243,20 +154,8 @@ fn encode_png(pixmap: &Pixmap) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn clipboard_roundtrip() {
-        // 与文本剪贴板用例共用一把锁（OUT-2 回归：并行时互相把 HGLOBAL 弄成悬野指针会坏堆）
-        let _guard = clipboard::test_lock();
-        let pixmap = Pixmap::new(8, 8).unwrap();
-        match copy_to_clipboard(&pixmap) {
-            Ok(()) => println!("clipboard ok"),
-            Err(e) => println!("clipboard err: {e}"),
-        }
-    }
-
-    /// 文本剪贴板（SYS-8）：编码为 UTF-16 且以 NUL 结尾；写入失败只打印（
-    /// 剪贴板可能与其它测试/程序竞争，不在这里做强断言）。
-    // 注：文本剪贴板的用例已随实现搬到 `output::clipboard`。
+    /// 图片剪贴板的写出用例已随实现搬到 `output::image_clipboard`（那里需要
+    /// 剪贴板全局锁，与文本剪贴板共用）。
     /// WebP 无损编码（OUT-5）：输出应是合法的 RIFF/WEBP 容器。
     #[test]
     fn webp_encode_produces_riff_container() {
