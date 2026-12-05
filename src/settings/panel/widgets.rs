@@ -19,7 +19,7 @@ pub(super) fn draw_toggle(pixmap: &mut Pixmap, panel: &Panel, row: &Row) {
     let p = panel.palette;
     let s = panel.scale;
     let on = match row.id {
-        RowId::Autostart => panel.autostart_on,
+        RowId::Autostart => panel.autostart_state.shows_enabled(),
         RowId::ConfirmCancel => panel.config.confirm_cancel,
         RowId::AutoCheckUpdate => panel.config.auto_check_update,
         // 贴图位置（M2b）：开 = 屏幕中间，关 = 截图原位置

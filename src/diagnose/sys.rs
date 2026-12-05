@@ -53,7 +53,8 @@ pub struct SystemInfo {
     pub os: String,
     pub monitors: Vec<Monitor>,
     pub gpus: Vec<String>,
-    pub autostart: bool,
+    /// 开机自启的真实状态（SYS-4 / issue #242），不是用户开关记录成什么。
+    pub autostart: crate::app::autostart::AutostartState,
 }
 
 /// 采集当前运行环境（截图 / 贴图链路之外的一次性查询，不在待机路径上）。
@@ -63,7 +64,9 @@ pub fn collect() -> SystemInfo {
         os: os_version(),
         monitors: monitors(&hdr),
         gpus: gpu_names(),
-        autostart: crate::app::autostart::autostart_enabled(),
+        // 自启的**真实状态**（SYS-4 / issue #242）：反馈里直接写出「被禁用」/
+        // 「路径失效」，比单纯一个开关勾选有用得多
+        autostart: crate::app::autostart::query(),
     }
 }
 

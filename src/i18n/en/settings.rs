@@ -171,5 +171,22 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         AutostartFailed => {
             "Could not set up auto-start: the scheduled task could not be created or removed.\nCheck whether scheduled tasks are blocked by policy, or whether this account can manage them."
         }
+        AutostartNotApplied => {
+            "Auto-start could not be enabled:\n{reason}\n\nCommon causes: security software disabled the startup entry, or the program moved. Toggle it off and on again to rebuild it with the current path."
+        }
+        AutostartStillEnabled => {
+            "Auto-start could not be disabled and is still on:\n{reason}\n\nTo disable it completely, delete the task named airsnip in Task Scheduler."
+        }
+        AutostartStateNotSet => "Off (no scheduled task)",
+        AutostartStateOk => "On (task ready, path matches)",
+        AutostartStateDisabled => "Task is disabled (possibly blocked by security software)",
+        AutostartStatePathMismatch => "Task path is stale (task runs {actual}, current is {expected})",
+        AutostartStateNoLogonTrigger => "Task is missing the at-logon trigger",
+        AutostartStateNoCommand => "Task has no usable launch command",
+        AutostartStateUnreadable => "Task file exists but cannot be read (possibly locked by security software)",
+        AutostartStateNoExePath => "Could not determine the current program path, so no auto-start task was written",
+        AutostartStateCommandFailed => {
+            "Could not create or remove the scheduled task (blocked by policy, or this account cannot manage tasks)"
+        }
     }
 }
