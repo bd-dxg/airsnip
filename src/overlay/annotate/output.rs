@@ -103,7 +103,9 @@ impl super::super::Overlay {
             std::thread::spawn(move || {
                 if let Err(e) = output::copy_to_clipboard(&cropped) {
                     crate::app::message_box(
-                        None,
+                        // 后台线程里的模态框不挂 owner 的话会是一个无主窗口（不置前、
+                        // 关覆盖层后不知道从哪冒出来）；挂到主窗口上
+                        crate::app::main_window(),
                         &crate::i18n::fill(
                             crate::i18n::OverlayKey::OutputCopyFailed.text(),
                             &[("e", &e.to_string())],
