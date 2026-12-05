@@ -14,6 +14,8 @@ pub(in crate::overlay) use style::{fill_enabled_for, gradient_enabled_for, has_s
 
 // 画布 ↔ 屏幕坐标换算：贴图 / 长截图 / 快速选区（ADR 0040）共用一份
 pub(in crate::overlay) use output::to_screen;
+// 复制到剪贴板的回包与等待超时（OUT-1）：`wndproc` 需要这两个符号做分派
+pub(in crate::overlay) use output::{COPY_WAIT_TIMER_ID, WM_COPY_DONE};
 
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};

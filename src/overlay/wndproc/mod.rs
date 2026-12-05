@@ -89,6 +89,8 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARA
                 id if id == super::fade::TIMER_ID => overlay.on_fade_timer(),
                 id if id == super::snap::ANIM_TIMER_ID => overlay.on_snap_anim_timer(),
                 id if id == super::water_preview::TIMER_ID => overlay.on_water_preview_timer(),
+                // 复制到剪贴板的「等回包」超时（OUT-1）：回包丢了也要能退出截图
+                id if id == super::annotate::COPY_WAIT_TIMER_ID => overlay.on_copy_wait_timeout(),
                 _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
             }
             LRESULT(0)
@@ -96,6 +98,11 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARA
         // 快速保存回包（OUT-2 / ADR 0041）：后台线程写完盘了
         quicksave::WM_QUICK_SAVED => {
             overlay.on_quick_saved();
+            LRESULT(0)
+        }
+        // 复制到剪贴板回包（OUT-1）：后台线程写完了，这时关闭覆盖层用户就能粘到本次内容
+        super::annotate::WM_COPY_DONE => {
+            overlay.on_copy_done();
             LRESULT(0)
         }
         WM_LBUTTONUP => {
@@ -262,6 +269,7 @@ mod tests {
             ("snap_anim", crate::overlay::snap::ANIM_TIMER_ID),
             ("toast", crate::overlay::toast::TIMER_ID),
             ("water_preview", crate::overlay::water_preview::TIMER_ID),
+            ("copy_wait", crate::overlay::annotate::COPY_WAIT_TIMER_ID),
         ];
         for (i, (name_a, va)) in ids.iter().enumerate() {
             for (name_b, vb) in &ids[i + 1..] {

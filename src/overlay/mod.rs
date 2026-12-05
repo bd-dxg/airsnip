@@ -118,6 +118,8 @@ pub struct Overlay {
     last_area_key: u32,
     /// 保存 / 快速保存的运行时状态（OUT-2 / ADR 0041）：键位、配置、在途与轻提示。
     quick: quicksave::QuickSave,
+    /// 复制到剪贴板的在途标记（OUT-1）：true 时覆盖层等 `WM_COPY_DONE` 再关。
+    copy_pending: bool,
     /// 工具栏可见性（EDT-16）：逐元素显隐；隐藏的工具 / 按钮不绘制，但快捷键与输出行为照旧。
     visibility: crate::settings::ToolbarConfig,
     /// 有未保存标注时取消先确认（OUT-3 / ADR 0027，设置项，issue #120）。
