@@ -1,148 +1,140 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! 任务计划 XML 解析与 `schtasks` 调用（SYS-4）：从父模块拆出，
+//! 任务计划状态查询与 `schtasks` 调用（SYS-4）：从父模块拆出，
 //! 父模块只留状态枚举与对外入口。
 //!
-//! **任务是否存在按磁盘文件判断**，不靠 `schtasks` 退出码：退出码非 0 时既可能是
-//! 「任务不存在」，也可能是「权限不足 / 服务不可用」，而错误串在中文系统上是
-//! 本地化的（实测 `chcp 936` 下输出 `错误: 系统找不到指定的文件。`），按英文关键字
-//! 匹配会在别的语言上全部落空。任务计划的真实存储是
-//! `%SystemRoot%\System32\Tasks\<任务名>`——文件在就是有任务（约 1ms，普通权限可读），
-//! 不在就是没任务，**不存在第三种解释**。
+//! **查询走 Task Scheduler COM API**（`ITaskService` → `GetFolder` → `GetTask` →
+//! `IRegisteredTask::State`），不读 `%SystemRoot%\System32\Tasks\<任务名>` 再解析 XML：
+//! 那条路依赖两个未文档化的东西 —— 任务文件的磁盘布局，以及 `<Enabled>` 出现在哪
+//! （真实文件里有两处：`<LogonTrigger>/<Enabled>` 在前、`<Settings>/<Enabled>` 在后，
+//! 取错就把「任务被禁用」判成启用）。COM 的 `State` 直接给 `TASK_STATE_DISABLED` /
+//! `TASK_STATE_READY`，不依赖文本，也没有这个歧义。
+//!
+//! 仍然只有**写入**走 `schtasks.exe`：建 / 删的成功与否由退出码就能判断，
+//! 结果的真实性由调用方的回读验证（`query()`）负责。
+//!
+//! 本文件只留对外入口、COM 初始化守卫、错误分流与 `schtasks` 写入；
+//! COM 读取链与 `classify` 在 `read`。
 
 use super::AutostartState;
 
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
+use windows::Win32::System::TaskScheduler::TASK_STATE_DISABLED;
 
-/// 任务计划名称：既是 `schtasks /TN` 的参数，也是磁盘上的文件名
-/// （`%SystemRoot%\System32\Tasks\<TASK_NAME>`）。
+mod read;
+use read::{classify, inspect, open_task};
+
+/// 任务计划名称：既是 `schtasks /TN` 的参数，也是 COM 里的任务路径
+/// （根文件夹 `\` 下的一项）。
 ///
 /// **只能定义一份**：两处字面量不同步会导致「建的任务和查的任务不是同一个」。
 pub(super) const TASK_NAME: &str = "airsnip";
 
-/// 任务计划在磁盘上的路径（`%SystemRoot%\System32\Tasks\airsnip`）。
-///
-/// 这是任务计划服务的实现细节，但它比任何命令行解析都可靠：
-/// - `schtasks /Query` 失败时无法区分「没任务」与「没权限」；
-/// - 错误串随系统语言变，跨语言匹配必错。
-fn task_file_path() -> std::path::PathBuf {
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
-    std::path::Path::new(&root)
-        .join("System32")
-        .join("Tasks")
-        .join(TASK_NAME)
-}
-
 /// 查询开机自启的真实状态（SYS-4 / issue #242）。
+///
+/// 拿不到真实状态时报 `Unknown`（原因写清楚），**不假装知道**：
+/// 标准用户下 `Connect` 可能被拒，系统策略也可能禁用任务计划服务。
 pub(super) fn query() -> AutostartState {
-    let path = task_file_path();
-    // 一步到位：`exists()` 预检 + `read` 之间是 TOCTOU（中间被删会落进
-    // 「读不出来」的 Unknown），直接按 `read` 的错误类型分流
-    let bytes = match std::fs::read(&path) {
-        Ok(b) => b,
-        // 文件不存在 = 没开自启（最常见的情况）
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return AutostartState::NotSet,
-        // 文件在但读不出来（权限不足 / 被安全软件锁住）：不假装知道
-        Err(_) => {
-            return AutostartState::Unknown(crate::i18n::SettingsKey::AutostartStateUnreadable.text().to_string());
-        }
+    query_named(TASK_NAME)
+}
+
+/// 按任务名查状态（`TASK_NAME` 之外的名字只给测试用：真实的 HRESULT 分流
+/// 只能在真机上验证，凭空造一份错误码就等于自己发明前提）。
+fn query_named(name: &str) -> AutostartState {
+    // 路径拿不到（过长被截断）时直接报 Unknown：否则 `classify` 会给出
+    // `expected: ""` 的路径失效，弹框里后半句是空的。与 `set_autostart` 同一口径。
+    let expected_exe = exe_path();
+    if expected_exe.is_empty() {
+        return AutostartState::Unknown(crate::i18n::SettingsKey::AutostartStateNoExePath.text().to_string());
+    }
+    let _com = ComGuard::new();
+    let task = match open_task(name) {
+        Ok(t) => t,
+        Err(e) => return on_error(&e),
     };
-    match decode_task_xml(&bytes) {
-        Some(xml) => parse_task_xml(&xml, &exe_path()),
-        None => AutostartState::Unknown(crate::i18n::SettingsKey::AutostartStateUnreadable.text().to_string()),
-    }
-}
-
-/// 解码任务计划文件：实测是**带 BOM 的 UTF-16LE**（`FF FE` 开头），
-/// 与 `schtasks /XML` 输出到控制台的 ANSI 编码不一样。
-///
-/// 不采信 XML 声明里的 `encoding="UTF-16"`——那是任务服务自己写的，
-/// 按 BOM 判断才是唯一可靠的（没有 BOM 时按 UTF-8 试）。
-fn decode_task_xml(bytes: &[u8]) -> Option<String> {
-    if bytes.starts_with(&[0xFF, 0xFE]) {
-        let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .collect();
-        return Some(String::from_utf16_lossy(&units));
-    }
-    if bytes.starts_with(&[0xFE, 0xFF]) {
-        let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|c| u16::from_be_bytes([c[0], c[1]]))
-            .collect();
-        return Some(String::from_utf16_lossy(&units));
-    }
-    // 无 BOM：任务计划偶尔写 UTF-8（例如被第三方工具重建过）
-    std::str::from_utf8(bytes).ok().map(str::to_owned)
-}
-
-/// 从任务 XML 解析状态（纯函数，便于单测）。
-///
-/// `expected_exe` 是当前 exe 的完整路径（不带引号）。XML 里 `<Command>` 带的引号
-/// 与首尾空白一并去掉再比。
-pub(super) fn parse_task_xml(xml: &str, expected_exe: &str) -> AutostartState {
-    let command = tag_text(xml, "Command").map(|c| unquote(c.trim()));
-    let has_logon = xml.contains("<LogonTrigger>") || xml.contains("<LogonTrigger ");
-    let enabled = task_enabled(xml);
-
-    let Some(actual) = command.filter(|c| !c.is_empty()) else {
-        // 有任务文件但没有可用的 <Command>：结构不认识，别硬猜
-        return AutostartState::Unknown(crate::i18n::SettingsKey::AutostartStateNoCommand.text().to_string());
+    // 先问 State + Enabled：被禁用就不必再查触发器与启动命令（省两次跨进程往返）。
+    // `Enabled()` 不能省：`State` 可能给 `TASK_STATE_UNKNOWN`（「不知道」），
+    // 而配置态的启用/禁用从不含糊。
+    let state = match unsafe { task.State() } {
+        Ok(s) => s,
+        Err(e) => return on_error(&e),
+    };
+    let enabled = match unsafe { task.Enabled() } {
+        Ok(v) => v.as_bool(),
+        // 禁用状态已经确定的，不必因为 Enabled 读失败改口说 Unknown
+        Err(_) if state == TASK_STATE_DISABLED => false,
+        Err(e) => return on_error(&e),
     };
     if !enabled {
         return AutostartState::Disabled;
     }
-    if !has_logon {
-        return AutostartState::NoLogonTrigger;
+    let (command, has_logon) = match inspect(&task) {
+        Ok(pair) => pair,
+        Err(state) => return state,
+    };
+    classify(state, enabled, &command, has_logon, &expected_exe)
+}
+
+/// COM 初始化守卫：`RPC_E_CHANGED_MODE` 表示线程已按其它模式初始化，不重复反初始化。
+struct ComGuard {
+    uninit: bool,
+}
+
+impl ComGuard {
+    fn new() -> Self {
+        // **STA**，与 `app/filedlg` 同一套（那边用通用文件对话框，文档要求 UI 线程为 STA），
+        // 且 `query()` 的调用点全在主线程（开面板、切开关、「我要反馈」）——UI 线程按 STA 初始化。
+        //
+        // 注：本守卫是**配对**的（drop 里 `CoUninitialize`），所以即便先前用过 MTA，
+        // 这里也能正常拿到 STA（实测）。换成 STA 不是修正某个 bug，是让同一线程上的
+        // 两个 COM 消费方用同一个模型：将来若有人改掉这里的配对释放，也不会静默把
+        // 文件对话框留在错误的公寓里。
+        //
+        // 不要改成 MTA（`overlay/uia/worker.rs` 用 MTA 是因为那是独立线程且调用会阻塞
+        // 10 秒，本模块两个前提都不成立）。
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        Self { uninit: hr.is_ok() }
     }
-    // 路径比较不区分大小写（Windows 路径），但要完整相等——
-    // 只比文件名会漏掉「同名 exe 在不同目录」的经典情形。
-    if actual.eq_ignore_ascii_case(expected_exe) {
-        AutostartState::Ok
-    } else {
-        AutostartState::PathMismatch {
-            expected: expected_exe.to_string(),
-            actual,
+}
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.uninit {
+            unsafe { CoUninitialize() };
         }
     }
 }
 
-/// 整个任务是否启用（`<Settings>/<Enabled>`）。
+/// 错误分流：**任务不存在**才判「没开自启」，其余一律「拿不到」。
 ///
-/// **不能直接取第一个 `<Enabled>`**：实测真实任务文件的顶层顺序是
-/// `RegistrationInfo → Triggers → Principals → Settings → Actions`，所以
-/// `<LogonTrigger>/<Enabled>`（触发器是否启用）**排在** `<Settings>/<Enabled>`
-/// （整个任务是否启用）之前。取第一个会把「任务被禁用、触发器仍启用」误判为启用。
-///
-/// 而安全软件禁用启动项与 `schtasks /Change /DISABLE` 改的正是 `<Settings>` 那一份。
-fn task_enabled(xml: &str) -> bool {
-    // 先框出 `<Settings>...</Settings>` 区间，只在里面找
-    let Some(settings) = tag_text(xml, "Settings") else {
-        // 没有任何 Settings 段：不是我们能识别的结构，交给调用方后续判 Unknown
-        return true;
-    };
-    // `<Settings>` 自己的 `<Enabled>` 缺省为 true（任务计划默认启用）
-    tag_text(settings, "Enabled").is_none_or(|v| !v.trim().eq_ignore_ascii_case("false"))
+/// `schtasks /Create` 建出来的任务不存在时 COM 给的是
+/// `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)`；`Connect` 被拒（标准用户、
+/// 策略禁用服务）落到默认分支，报 `Unknown` 而不是 `NotSet`——后者会让开关
+/// 显示成「关」，用户以为只是没开。
+fn on_error(e: &windows::core::Error) -> AutostartState {
+    let code = e.code();
+    if code == ERROR_FILE_NOT_FOUND.to_hresult() || code == ERROR_PATH_NOT_FOUND.to_hresult() {
+        return AutostartState::NotSet;
+    }
+    // 日志（`AIRSNIP_DEBUG`）：不进用户视野，与仓库其它调试输出同一口径
+    debug(&format!("task query failed: {}", e.message()));
+    AutostartState::Unknown(crate::i18n::SettingsKey::AutostartStateQueryFailed.text().to_string())
 }
 
-/// 取第一个 `<tag>...</tag>` 的文本（含内部全部内容）。
-///
-/// 只适用于任务计划服务写出的扁平结构（实测标签不带命名空间前缀）；
-/// 换成 COM API 的输出（带 `p:` 前缀）需要另写解析器。
-fn tag_text<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
-    let start = xml.find(&open)? + open.len();
-    let end = xml[start..].find(&close)? + start;
-    Some(&xml[start..end])
-}
-
-/// 去掉一层首尾引号（`<Command>"C:\x.exe"</Command>`）。
+/// 去掉一层首尾引号（`schtasks /TR "\"C:\x.exe\""` 存进去带引号）。
 fn unquote(s: &str) -> String {
     s.strip_prefix('"')
         .and_then(|t| t.strip_suffix('"'))
         .unwrap_or(s)
         .to_string()
+}
+
+/// `AIRSNIP_DEBUG=1` 时打一行（查询失败原因多半是权限 / 策略，排障需要原文）。
+fn debug(msg: &str) {
+    if std::env::var_os("AIRSNIP_DEBUG").is_some() {
+        eprintln!("[airsnip] autostart {msg}");
+    }
 }
 
 /// 调用 `schtasks.exe` 执行建 / 删，返回是否成功。

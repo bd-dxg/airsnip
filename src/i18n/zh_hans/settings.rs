@@ -176,7 +176,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         AutostartStatePathMismatch => "任务路径失效（任务记的是 {actual}，当前是 {expected}）",
         AutostartStateNoLogonTrigger => "任务缺少「登录时」触发器",
         AutostartStateNoCommand => "任务里没有可用的启动命令",
-        AutostartStateUnreadable => "任务文件存在但读不出来（可能被安全软件锁定）",
+        AutostartStateQueryFailed => "任务状态查不到（可能被系统策略限制或该账户无权查询任务计划）",
         AutostartStateNoExePath => "拿不到当前程序路径，未写入自启任务",
         AutostartStateCommandFailed => "无法创建或删除任务计划（可能被系统策略限制或该账户无权管理）",
     }

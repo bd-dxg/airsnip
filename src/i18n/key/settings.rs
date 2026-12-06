@@ -209,10 +209,10 @@ keys!(
         AutostartStatePathMismatch,
         /// 自启状态：任务缺少「登录时」触发器。
         AutostartStateNoLogonTrigger,
-        /// 自启任务 XML 里没有可用的 Command。
+        /// 自启任务里没有可用的启动命令。
         AutostartStateNoCommand,
-        /// 自启任务文件存在但读不出来（权限不足 / 被锁）。
-        AutostartStateUnreadable,
+        /// 查不到任务计划的真实状态（权限不足 / 服务不可用）。
+        AutostartStateQueryFailed,
         /// 拿不到当前程序路径，不往任务里写坏路径。
         AutostartStateNoExePath,
         /// 建 / 删任务计划失败（权限不足 / 被策略限制）。

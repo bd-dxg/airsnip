@@ -4,13 +4,14 @@
 //!
 //! **不能只看 `schtasks` 退出码**（issue #242）：`/Create` 返回 0 只说明任务对象建出来了，
 //! 不代表登录时会跑。三种「开关亮着但没自启」的真实情况都查得出来：
-//! 1. 被安全软件禁用（360 / 火绒 / 管家会新建即禁用）→ 任务是 `Disabled` 状态；
-//! 2. 路径已失效（程序挪过位置 / 从 zip 重解压到别处）→ `<Command>` 与实际 exe 不符；
-//! 3. 任务本身没建成功（权限不足等）→ 任务文件根本不存在。
+//! 1. 被安全软件禁用（360 / 火绒 / 管家会新建即禁用）→ `State` 是 `TASK_STATE_DISABLED`；
+//! 2. 路径已失效（程序挪过位置 / 从 zip 重解压到别处）→ 启动命令与实际 exe 不符；
+//! 3. 任务本身没建成功（权限不足等）→ `GetTask` 报「任务不存在」。
 //!
-//! 查询走**磁盘上的任务文件**（`%SystemRoot%\System32\Tasks\airsnip`），不解析
-//! `schtasks` 的命令行输出：错误串在中文系统上是本地化的，按英文关键字匹配必错；
-//! 而文件在不在是唯一确定的判据。细节见 `task`。
+//! 查询走 **Task Scheduler COM API**（`ITaskService::GetTask` + `IRegisteredTask::State`），
+//! 既不解析 `schtasks` 的命令行输出（错误串会本地化），也不读任务计划在磁盘上的 XML
+//! 文件（布局与 `<Enabled>` 的位置都是未文档化的，取错会把「被禁用」判成启用）。
+//! 细节见 `task`。
 
 mod task;
 
@@ -29,7 +30,7 @@ pub enum AutostartState {
     PathMismatch { expected: String, actual: String },
     /// 有任务、也启用，但没有「登录时」触发器。
     NoLogonTrigger,
-    /// 拿不到真实状态（任务文件读不出来 / 结构不认识），不假装知道。
+    /// 拿不到真实状态（权限不足 / 任务计划服务不可用 / 任务结构不认识），不假装知道。
     Unknown(String),
 }
 

@@ -175,7 +175,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         AutostartStatePathMismatch => "工作路徑失效（工作記的是 {actual}，目前是 {expected}）",
         AutostartStateNoLogonTrigger => "工作缺少「登入時」觸發程序",
         AutostartStateNoCommand => "工作中沒有可用的啟動命令",
-        AutostartStateUnreadable => "工作檔案存在但讀不出來（可能被安全軟體鎖定）",
+        AutostartStateQueryFailed => "工作狀態查不到（可能被系統策略限制或該帳戶無權查詢工作排程）",
         AutostartStateNoExePath => "拿不到目前程式路徑，未寫入自啟工作",
         AutostartStateCommandFailed => "無法建立或刪除工作排程（可能被系統策略限制或該帳戶無權管理）",
     }
