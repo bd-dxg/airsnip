@@ -1,6 +1,6 @@
 # 52. 自启状态查询改用 Task Scheduler COM API（不再读任务文件 XML）
 
-- 状态：已采纳（v1.1.1 之后）
+- 状态：已采纳（v1.1.2）
 - 影响范围：`src/app/autostart/task/mod.rs`、`src/app/autostart/task/tests.rs`、
   `src/app/autostart/mod.rs`（文档口径）、`src/i18n/**/settings.rs`（一条文案改名与改文）、
   `Cargo.toml`（新增 `Win32_System_TaskScheduler`、`Win32_System_Variant` 两个特性）
@@ -97,4 +97,4 @@ PR #245 把「只看 `schtasks` 退出码」改成「读 `%SystemRoot%\System32\
     不成立，只写成可能；
   - `State` 只用来区分禁用 / 运行态，**启用与否一律读 `Enabled()`**：`TASK_STATE_UNKNOWN`
     的文档定义就是「状态未知」，拿它当「启用」等于把「不知道」写成「知道」（审查 P2）；
-  - 已发布的 v1.1.1 及更早版本仍用旧实现，本次改动随下一个版本生效。
+  - v1.1.1 及更早版本仍用旧实现，本改动自 v1.1.2 起生效。
