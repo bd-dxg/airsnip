@@ -180,8 +180,8 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         AutostartStatePathMismatch => "タスクのパスが無効です（タスクは {actual}、現在は {expected}）",
         AutostartStateNoLogonTrigger => "タスクに「ログオン時」のトリガーがありません",
         AutostartStateNoCommand => "タスクに有効な起動コマンドがありません",
-        AutostartStateUnreadable => {
-            "タスクファイルは存在しますが読み取れません（セキュリティソフトにロックされている可能性）"
+        AutostartStateQueryFailed => {
+            "タスクの状態を取得できません（グループポリシーで制限されているか、このアカウントにタスクの参照権限がない可能性）"
         }
         AutostartStateNoExePath => "現在のプログラムパスを取得できないため、自動起動タスクを書き込みませんでした",
         AutostartStateCommandFailed => {

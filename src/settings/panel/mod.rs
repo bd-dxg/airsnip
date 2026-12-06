@@ -2,7 +2,7 @@
 //! 设置面板（M3）：自绘设置窗口（tiny-skia 绘制 + DirectWrite 文字）。
 //! 布局为左侧分类导航 + 右侧内容区；主线程模态运行，交互只改工作副本 `config`，
 //! 关闭时经 `App::apply_panel_config` 统一写回、保存并重注册热键；
-//! 主题与开机自启即时生效（面板自身重绘 + schtasks 调用）。
+//! 主题与开机自启即时生效（面板自身重绘 + 任务计划写入）。
 //! 窗口尺寸固定为横向矩形（宽 > 高），切换分类页不改变窗口大小。
 
 mod controls;
@@ -150,7 +150,7 @@ impl Drop for Panel {
 pub fn run(app: &mut App) {
     let hinstance = app.hinstance;
     // 自启开关显示任务计划的**真实状态**，而非配置猜测（SYS-4 / issue #242）：
-    // 被禁用或路径失效在打开面板时就看得出来。只查一次（要起一个 schtasks 进程）。
+    // 被禁用或路径失效在打开面板时就看得出来。只查一次（一次 COM 往返，几毫秒）。
     let autostart_state = crate::app::autostart::query();
     let mut panel = Panel {
         palette: theme::palette(theme::resolve(app.config.theme)),
