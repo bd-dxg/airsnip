@@ -1,0 +1,142 @@
+# 发布：推 tag（v*）后由 CI 构建、打包、签名清单并上传 Release。
+#
+# 与本地流程等价（scripts/package.ps1 + scripts/gen-latest-json.ps1），
+# 产物同名同结构：dist\airsnip-v{版本}-win-x64.zip（手动下载）、
+# dist\airsnip-v{版本}-win-x64.exe（自动更新）、dist\latest.json（更新清单）。
+#
+# 需要仓库 secret：
+#   UPDATE_KEY_HEX —— 更新私钥（%USERPROFILE%\.airsnip\update.key 的内容，64 位十六进制）。
+#   没有它签名会失败，自动更新也就无从发布。
+#
+# 语义与 ADR 0018 一致：
+#   - 正式版（tag 不含 "-"，如 v1.2.0）：上传 latest.json，客户端据此自动更新；
+#   - 预发布（tag 含 "-"，如 v1.3.0-beta.1）：标 pre-release 且**不上传** latest.json。
+# GitHub 的 latest 只指向非 pre-release 的 Release，所以正式版用户不会被推到 beta。
+
+name: 发布
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: 检查（fmt + test）
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: check
+
+      - name: 格式检查
+        run: cargo fmt --check
+
+      # 不用 --ignored：那批是需手动触发的集成测试（真实网络 / 真实屏幕会话）。
+      - name: 单元测试
+        run: cargo test --locked
+
+  build:
+    name: 构建并发布
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release
+
+      # 版本号是发布唯一事实来源，tag 与 Cargo.toml 对不上就不发（自动更新靠版本号判断新旧）。
+      - name: 校验 tag 与 Cargo.toml 版本一致
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          $tag = '${{ github.ref_name }}' -replace '^v', ''
+          if (-not $ver) { throw "无法从 Cargo.toml 读取版本号" }
+          if ($tag -ne $ver) { throw "tag v$tag 与 Cargo.toml 版本 $ver 不一致" }
+          Write-Host "版本：$ver"
+
+      # 这里的 --locked 是守门：lock 与 Cargo.toml 不一致时直接失败，而不是悄悄更新 lock。
+      - name: 构建 release
+        run: cargo build --release --locked
+
+      # 私钥只在本 runner 的临时用户目录里存在，不写日志、不进产物。
+      - name: 还原更新签名私钥
+        shell: pwsh
+        env:
+          UPDATE_KEY_HEX: ${{ secrets.UPDATE_KEY_HEX }}
+        run: |
+          $hex = $env:UPDATE_KEY_HEX
+          if (-not $hex) { throw "缺少 secret UPDATE_KEY_HEX（更新私钥的十六进制内容）" }
+          $hex = $hex.Trim()
+          if ($hex -notmatch '^[0-9a-fA-F]{64}$') { throw "UPDATE_KEY_HEX 应为 64 位十六进制（32 字节种子）" }
+          $dir = Join-Path $env:USERPROFILE '.airsnip'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          [IO.File]::WriteAllText((Join-Path $dir 'update.key'), $hex)
+
+      # 打包脚本自己会做体积 / 图标 / CRT 导入表三项守门；-SkipBuild 复用上一步的产物。
+      - name: 打包并校验
+        shell: pwsh
+        run: ./scripts/package.ps1 -SkipBuild
+
+      - name: 生成并签名更新清单
+        shell: pwsh
+        run: ./scripts/gen-latest-json.ps1
+
+      - name: 创建或更新 Release 并上传资产
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          $tag = "v$ver"
+          $notes = "docs/release-notes/$tag.md"
+          $zip = "dist/airsnip-v$ver-win-x64.zip"
+          $updExe = "dist/airsnip-v$ver-win-x64.exe"
+          $manifest = "dist/latest.json"
+          foreach ($f in @($notes, $zip, $updExe, $manifest)) {
+            if (-not (Test-Path $f)) { throw "缺少 $f" }
+          }
+
+          # 预发布 = tag 里带 "-"（v1.3.0-beta.1）。清单不上传，正式版用户收不到。
+          $isPre = $ver.Contains('-')
+          $assets = @($zip, $updExe)
+          if ($isPre) { Write-Host "预发布：不上传 latest.json" } else { $assets += $manifest }
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag 已存在，覆盖资产"
+            gh release upload $tag @assets --clobber
+            gh release edit $tag --notes-file $notes
+          }
+          else {
+            $createArgs = @('release', 'create', $tag, '--title', "AirSnip $tag", '--notes-file', $notes, '--verify-tag')
+            if ($isPre) { $createArgs += '--prerelease' }
+            gh @createArgs @assets
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Release 发布失败" }
+
+          Write-Host ""
+          Write-Host "已发布：https://github.com/${{ github.repository }}/releases/tag/$tag"
+          if (-not $isPre) {
+            Write-Host "清单地址：https://github.com/${{ github.repository }}/releases/latest/download/latest.json"
+          }
