@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath Artifact Configuration（ADR 0053）：要签的只有 airsnip.exe 一个文件。
+
+  这份是 SignPath 分析上传样例后生成的原始内容，**生效的是后台那份**，此处留档同步。
+
+  两个容易看错的地方：
+    1. 根元素没有 path：artifact 是单个文件时，根元素代表的就是这个文件本身；
+       path 只用于 zip / 目录里的嵌套文件。所以 upload-artifact 必须配 archive: false，
+       一旦改回默认的 zip 上传，这里要变成 <zip-file><pe-file path="airsnip.exe">…。
+    2. 没写 hash-algorithm：省略时默认 sha-256，正是我们要的。
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <pe-file>
+    <authenticode-sign />
+  </pe-file>
+</artifact-configuration>
