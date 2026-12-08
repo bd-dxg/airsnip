@@ -17,7 +17,7 @@ mod wndproc;
 
 use std::sync::atomic::AtomicBool;
 
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -25,6 +25,33 @@ use windows::core::{PCWSTR, w};
 
 use crate::settings::Config;
 use wndproc::create_message_window;
+
+/// 点所在显示器的工作区（已排除任务栏）。
+///
+/// 多屏场景下**不能**用 `GetSystemMetrics(SM_CXSCREEN/SM_CYSCREEN)`：那两个永远返回主屏，
+/// 副屏上弹菜单/窗口时会被 clamp 拽回主屏。托盘菜单与设置窗口的定位都走这里。
+pub(crate) fn work_area_at(x: i32, y: i32) -> RECT {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    };
+    unsafe {
+        let mon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(mon, &mut info).as_bool() {
+            info.rcWork
+        } else {
+            RECT {
+                left: 0,
+                top: 0,
+                right: GetSystemMetrics(SM_CXSCREEN),
+                bottom: GetSystemMetrics(SM_CYSCREEN),
+            }
+        }
+    }
+}
 
 /// 消息窗口类名（`FindWindowW` 唤起已有实例时用到）。
 pub const WINDOW_CLASS: PCWSTR = w!("airsnip.hidden");
