@@ -309,7 +309,7 @@ mod tests {
 
     /// 普通截图场景的布局（工具栏必须存在）。
     fn layout(s: SelRect, vw: i32, vh: i32, vis: &ToolbarConfig, text_row: bool, ui: Ui) -> Toolbar {
-        layout_ex(s, vw, vh, &shown(vis, text_row), ui).expect("元素未全隐藏时应有工具栏")
+        layout_ex(s, vw, vh, &shown(vis, text_row), ui, None).expect("元素未全隐藏时应有工具栏")
     }
 
     /// 全可见时的工具栏配置。
@@ -587,7 +587,7 @@ mod tests {
         for g in ToolbarGroup::ALL {
             vis.set_group_visible(g, false);
         }
-        assert!(layout_ex(s, 2560, 1440, &shown(&vis, true), base()).is_none());
+        assert!(layout_ex(s, 2560, 1440, &shown(&vis, true), base(), None).is_none());
 
         vis.set_visible(ToolbarSlot::Save, true);
         let bar = layout(s, 2560, 1440, &vis, true, base());
@@ -636,14 +636,14 @@ mod tests {
     fn output_group_hidden_when_editing() {
         let s = sel(100, 100, 400, 300);
         let vis = all();
-        let full = layout_ex(s, 2560, 1440, &shown(&vis, false), base()).expect("应有工具栏");
+        let full = layout_ex(s, 2560, 1440, &shown(&vis, false), base(), None).expect("应有工具栏");
         let editing = Shown {
             vis: &vis,
             second: SecondRow::None,
             show_output: false,
             show_move: false,
         };
-        let edit = layout_ex(s, 2560, 1440, &editing, base()).expect("应有工具栏");
+        let edit = layout_ex(s, 2560, 1440, &editing, base(), None).expect("应有工具栏");
         let is_output = |a: &Action| matches!(a, Action::Pin | Action::Longshot);
         assert!(full.hits.iter().any(|(_, a)| *a == Action::Pin));
         assert!(!edit.hits.iter().any(|(_, a)| is_output(a)), "编辑模式不应有输出组");
@@ -670,6 +670,55 @@ mod tests {
         }
     }
 
+    /// 多屏：选区横跨两块屏时，工具栏必须整块留在**选区所占最多的那块屏**里。
+    /// 过去按整个虚拟桌面 clamp，工具栏会停在两屏接缝上——一半左屏一半右屏。
+    #[test]
+    fn toolbar_stays_on_one_monitor() {
+        let ui = base();
+        let all = all();
+        let shown = Shown {
+            vis: &all,
+            second: SecondRow::None,
+            show_output: true,
+            show_move: true,
+        };
+        // 两块 1920 屏并排：左 0..1920、右 1920..3840（各留 40px 任务栏）
+        let left = SelRect {
+            x: 0,
+            y: 0,
+            w: 1920,
+            h: 1040,
+        };
+        let right = SelRect {
+            x: 1920,
+            y: 0,
+            w: 1920,
+            h: 1040,
+        };
+        // 选区 1700..2600：右屏占 680、左屏占 220 → 归右屏
+        let s = sel(1700, 300, 900, 400);
+        for (limit, name) in [(right, "右屏"), (left, "左屏")] {
+            let bar = layout_ex(s, 3840, 1080, &shown, ui, Some(limit)).expect("应有工具栏");
+            assert!(
+                bar.rect.x >= limit.x && bar.rect.x + bar.rect.w <= limit.x + limit.w,
+                "{name}：工具栏 {:?} 横向越出 {limit:?}",
+                bar.rect
+            );
+            assert!(
+                bar.rect.y >= limit.y && bar.rect.y + bar.rect.h <= limit.y + limit.h,
+                "{name}：工具栏 {:?} 纵向越出 {limit:?}",
+                bar.rect
+            );
+        }
+        // 对照：没有边界（旧行为）时它确实会跨屏，说明上面测的是新逻辑而不是恒真条件
+        let free = layout_ex(s, 3840, 1080, &shown, ui, None).expect("应有工具栏");
+        assert!(
+            free.rect.x < 1920 && free.rect.x + free.rect.w > 1920,
+            "旧行为本应跨屏（用例前提不成立）：{:?}",
+            free.rect
+        );
+    }
+
     /// EDT-23：水印行的两条滑杆直接铺在第二行（用户反馈：点数值再展开一层是多藏了一次）。
     /// 平铺才有间距滑杆，且第二行不得比第一行宽——宽了会在窄屏上右侧被裁掉。
     #[test]
@@ -683,7 +732,7 @@ mod tests {
             show_output: true,
             show_move: true,
         };
-        let tiled = layout_ex(s, 1920, 1080, &shown, ui).expect("应有工具栏");
+        let tiled = layout_ex(s, 1920, 1080, &shown, ui, None).expect("应有工具栏");
         assert!(
             tiled.hits.iter().any(|(_, a)| *a == Action::WaterAlpha),
             "透明度滑杆应有命中区"
@@ -693,7 +742,7 @@ mod tests {
             "平铺时应有间距滑杆"
         );
         shown.second = SecondRow::Water { tiled: false };
-        let single = layout_ex(s, 1920, 1080, &shown, ui).expect("应有工具栏");
+        let single = layout_ex(s, 1920, 1080, &shown, ui, None).expect("应有工具栏");
         assert!(
             !single.hits.iter().any(|(_, a)| *a == Action::WaterGap),
             "单个水印没有间距滑杆"
@@ -735,7 +784,7 @@ mod tests {
             show_output: true,
             show_move: true,
         };
-        let bar = layout_ex(sel(100, 100, 400, 300), 1920, 1080, &shown, ui).expect("应有工具栏");
+        let bar = layout_ex(sel(100, 100, 400, 300), 1920, 1080, &shown, ui, None).expect("应有工具栏");
         let track = bar
             .hits
             .iter()
@@ -800,7 +849,7 @@ mod tests {
             show_output: true,
             show_move: true,
         };
-        let bar = layout_ex(sel(10, 10, 600, 300), 800, 400, &shown, ui).expect("应有工具栏");
+        let bar = layout_ex(sel(10, 10, 600, 300), 800, 400, &shown, ui, None).expect("应有工具栏");
         let mut state = state;
         state.tool = Some(Tool::Watermark);
         state.second = crate::overlay::toolbar::SecondRow::Water { tiled: true };

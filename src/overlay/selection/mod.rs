@@ -53,7 +53,11 @@ impl super::Overlay {
         self.color_panel = None;
         self.line_menu = None;
         self.badge_menu = None;
-        self.bar = new.and_then(|s| toolbar::layout_ex(s, vw, vh, &self.toolbar_shown(), self.ui));
+        // 边界取选区所在显示器：跨屏截图时工具栏不许停在两屏接缝上（见 overlay::monitors）
+        self.bar = new.and_then(|s| {
+            let limit = super::monitors::work_area_for(s);
+            toolbar::layout_ex(s, vw, vh, &self.toolbar_shown(), self.ui, limit)
+        });
         let new_chrome = self.chrome_rect();
 
         let mut dirty: Option<SelRect> = None;

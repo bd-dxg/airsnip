@@ -45,6 +45,8 @@ impl App {
                 show_move: false,
             },
             ui,
+            // 探测用假屏幕尺寸（1 << 20）算工具栏大小，不涉及真实显示器边界
+            None,
         );
         let (margin, offset) = (ui.px(4.0), ui.px(8.0));
         let (content_w, content_h) = (cw as i32, ch as i32);
