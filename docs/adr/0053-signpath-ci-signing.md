@@ -1,6 +1,6 @@
 # 53. exe 代码签名改由 SignPath 在 CI 内完成（Authenticode）
 
-- 状态：已采纳（v1.2.0；测试证书阶段，正式证书待 SignPath 导入）
+- 状态：已采纳（v1.1.3-beta.1；测试证书阶段，正式证书待 SignPath 导入）
 - 影响范围：`.github/workflows/release.yml`（新增上传 / 签名 / 覆盖三步）、
   `.github/signpath/artifact-config.xml`（新增）
 - 相关：ADR 0018（自动更新与清单签名）、ADR 0021（`+crt-static`，同样关于「用户机器上能不能直接跑」）、
