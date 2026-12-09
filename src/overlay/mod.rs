@@ -29,6 +29,7 @@ mod number_edit;
 mod objedit;
 mod opts;
 mod pick;
+pub(crate) mod picker;
 mod pin_edit;
 mod quicksave;
 mod quickselect;
@@ -130,6 +131,8 @@ pub struct Overlay {
     cancel_hint: Option<cancel_hint::CancelHint>,
     /// 贴图键（覆盖层内按下贴选区，默认 F3；设置面板可改，ADR 0019）。
     pin_key: u32,
+    /// 屏幕吸色（issue #255 / ADR 0055）：移动态下在光标旁显示准心处的色值。
+    picker: picker::Picker,
     /// 水印状态（EDT-23）：**不跨截图记忆**，每次都是初始值（见 `water::WaterState::default`）。
     water: water::WaterState,
     /// 保存偏好（OUT-2）：文件名模板、上次格式与上次目录。

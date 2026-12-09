@@ -77,6 +77,9 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARA
             overlay.apply_cursor_at(x, y);
             // 悬浮提示（EDT-10）：悬停目标变化时重设定时器
             overlay.on_tip_hover(x, y);
+            // 屏幕吸色（issue #255 / ADR 0055）：移动态下采样准心处颜色并重绘浮层。
+            // 只有采样点 / 颜色 / 浮层矩形变了才重绘（同一像素内移动直接跳过）。
+            overlay.on_picker_move(x, y);
             LRESULT(0)
         }
         // 定时器全靠 wparam 区分用途（ID 唯一性由 `tests::timer_ids_are_unique` 守门）：
@@ -227,6 +230,9 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARA
                 // PrintScreen 系统只派发松键消息、没有 WM_KEYDOWN（#67）
                 overlay.on_aux_key(vk);
             }
+            // 取色态下 Shift 松开 = 切换色值格式（issue #255 / ADR 0055）。
+            // 放松键而不是按下：`WM_KEYDOWN` 对 Shift 会持续自动重复，按住不放会疯狂切。
+            keydown::on_keyup(overlay, vk);
             LRESULT(0)
         }
         // 鼠标中键 / 侧键当热键（ADR 0019）：长截图键 / 贴选区 / 工具切换键绑到它们时直接生效
