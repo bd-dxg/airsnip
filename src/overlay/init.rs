@@ -43,6 +43,7 @@ impl Overlay {
             ui_scale,
             line_style,
             badge_mark,
+            picker_format,
             pin_edit,
         } = opts;
         let (w, h) = (capture.width, capture.height);
@@ -184,6 +185,7 @@ impl Overlay {
             bar: None,
             bar_h: 0,
             tip: toolbar::tip::Tip::default(),
+            picker: super::picker::Picker::with_format(picker_format),
             hwnd: HWND::default(),
             ime_old: HIMC(std::ptr::null_mut()),
             main_hwnd: HWND::default(),

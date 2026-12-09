@@ -114,6 +114,7 @@ impl App {
             color_index: self.config.color_index,
             line_style: self.config.line_style,
             badge_mark: self.config.badge_mark,
+            picker_format: self.config.picker_format,
             save: crate::settings::SavePrefs {
                 name_style: self.config.name_style,
                 // 贴图「另存为」也用同一份模板预填文件名（OUT-2 / ADR 0041）

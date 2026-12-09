@@ -60,6 +60,9 @@ impl super::Overlay {
     /// 拖拽开始 / 结束时重算工具栏（issue #254）：拖拽中整条不画，松手立刻回来。
     /// **不能只靠 `set_selection`**：松手时选区矩形往往与拖拽中的最后一帧相同，`same_rect` 会早退。
     pub(super) fn sync_toolbar_visibility(&mut self) {
+        // issue #255 / ADR 0055：拖拽期间取色浮层也要收起来（与工具栏同一判据），
+        // 否则拖手柄时色值框会跟着抖、还挡视线。
+        self.sync_picker_visibility();
         let Some(sel) = self.selection else {
             return;
         };

@@ -80,7 +80,6 @@ impl super::Overlay {
         };
         self.apply_action(action);
     }
-
     /// 按下键对应的交互模式（移动键 / 工具切换键，ADR 0036）。
     /// 移动键优先匹配：它是「回到指针」，不应被工具键抢走。
     pub(super) fn mode_by_key(&self, vk: u32) -> Option<crate::editor::Mode> {
@@ -104,6 +103,10 @@ impl super::Overlay {
         if action != toolbar::Action::LineMenu {
             self.close_line_menu();
         }
+        // 取色浮层随模式 / 拖拽 / 输入态变化（issue #255 / ADR 0055）：
+        // 浮层平时只在 `WM_MOUSEMOVE` 里刷新，而切工具时光标不动，没人收掉它。
+        // 放在分发之前：`Action::Tool` 会改 `mode`，之后判才是新状态。
+        let mode_before = self.mode;
         // 徽标形态下拉同理：自己走 toggle，其余动作一律先收起（EDT-20）
         if action != toolbar::Action::BadgeMenu {
             self.close_badge_menu();
@@ -206,6 +209,11 @@ impl super::Overlay {
         // 工具栏自身外观或第二行显隐可能变化
         self.refresh_toolbar();
         self.repaint_toolbar_chrome();
+        // 取色浮层：`mode` 被改过才同步（切工具 → 收起，回移动态 → 重建）。
+        // `Action::Move` 在贴图编辑模式下不改 `mode`（早退），那里也不需要清理。
+        if self.mode != mode_before {
+            self.sync_picker_visibility();
+        }
     }
 
     /// 撤销（Ctrl+Z）。

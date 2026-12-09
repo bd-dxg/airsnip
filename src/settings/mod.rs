@@ -222,6 +222,10 @@ pub struct Config {
     /// 新建徽标的形态（EDT-20，issue #186）：跨截图记忆，缺省为自动编号。
     #[serde(default)]
     pub badge_mark: crate::editor::BadgeMark,
+    /// 取色器的色值格式（issue #255）：跨截图记忆，缺省为 HEX。
+    /// 批量取色时要 RGB 就不必每次重新切。
+    #[serde(default)]
+    pub picker_format: crate::overlay::picker::Format,
     /// 有未保存标注时取消截图先弹确认框（OUT-3 / ADR 0027，默认开）；关闭后直接退出（issue #120）。
     pub confirm_cancel: bool,
     /// 工具栏可见性（EDT-16，issue #143）：纯视觉偏好，只存隐藏集合、默认全可见。
@@ -261,6 +265,7 @@ impl Default for Config {
             color_index: 0,
             line_style: crate::editor::LineStyle::Solid,
             badge_mark: crate::editor::BadgeMark::Num,
+            picker_format: crate::overlay::picker::Format::Hex,
             confirm_cancel: true,
             toolbar: ToolbarConfig::default(),
             name_style: NameStyle::DateTime,
@@ -621,6 +626,27 @@ mod tests {
         assert_eq!(back.line_style, crate::editor::LineStyle::DashDot);
         // 配置值是稳定的小写串（改名等于改配置格式，ADR 0042）
         assert!(text.contains("line_style = \"dash_dot\""), "{text}");
+    }
+
+    /// 取色格式（issue #255）：默认 HEX；旧配置（缺字段）回退 HEX；新值能往返。
+    /// 这是「批量取色不必每次重切」那一条的配置侧守门。
+    #[test]
+    fn picker_format_defaults_and_roundtrip() {
+        use crate::overlay::picker::Format;
+        assert_eq!(Config::default().picker_format, Format::Hex);
+
+        let old: Config = toml::from_str("[hotkey]\nscreenshot_key = 0x70\n").unwrap();
+        assert_eq!(old.picker_format, Format::Hex, "旧配置应回退 HEX");
+
+        let cfg = Config {
+            picker_format: Format::Rgb,
+            ..Default::default()
+        };
+        let text = toml::to_string_pretty(&cfg).unwrap();
+        let back: Config = toml::from_str(&text).unwrap();
+        assert_eq!(back.picker_format, Format::Rgb);
+        // 稳定小写串（改名等于改配置格式）
+        assert!(text.contains("picker_format = \"rgb\""), "{text}");
     }
 
     /// 徽标形态（EDT-20）：默认自动编号；旧配置（缺字段）回退编号；新值能往返。
