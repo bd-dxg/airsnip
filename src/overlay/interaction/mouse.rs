@@ -181,24 +181,8 @@ impl super::super::Overlay {
                         h: orig.h,
                     }
                 }
-                Handle::N => SelRect::normalized(orig.x, y, orig.x + orig.w, orig.y + orig.h),
-                Handle::S => SelRect {
-                    x: orig.x,
-                    y: orig.y,
-                    w: orig.w,
-                    h: (y - orig.y).max(1),
-                },
-                Handle::W => SelRect::normalized(x, orig.y, orig.x + orig.w, orig.y + orig.h),
-                Handle::E => SelRect {
-                    x: orig.x,
-                    y: orig.y,
-                    w: (x - orig.x).max(1),
-                    h: orig.h,
-                },
-                Handle::NE => SelRect::normalized(orig.x, y, orig.x + orig.w, orig.y + orig.h),
-                Handle::NW => SelRect::normalized(x, y, orig.x + orig.w, orig.y + orig.h),
-                Handle::SE => SelRect::normalized(orig.x, orig.y, x.max(orig.x + 1), y.max(orig.y + 1)),
-                Handle::SW => SelRect::normalized(x, orig.y, orig.x + orig.w, orig.y + orig.h),
+                // 八向缩放：纯几何换算见 `interaction::resize_selection`（issue #257：角手柄两轴一起动）
+                h => super::resize_selection(orig, h, x, y),
             }
         };
         // ADR 0036：平移选区时标注跟着一起走（缩放 / 拖动框角不跟随）。
