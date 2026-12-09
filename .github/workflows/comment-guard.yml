@@ -1,0 +1,81 @@
+name: 评论防钓鱼
+
+# 公开仓库的 issue 评论区常年被「假装提供修复方案 + 一行 PowerShell」的账号刷：
+# 文案先复述一遍 bug（甚至很像真懂），然后让你 `iex (irm ...)` 执行远程脚本。
+# 这类账号多半是注册几天的新号，举报要等人工处理，期间看到的人里只要有一个粘进 PowerShell 就中招。
+#
+# 这里只做一件事：命中外接「远程执行」特征时，把评论隐藏为 spam；账号注册不满 7 天的直接删。
+# 不自动锁会话、不关 issue —— 正常用户还会在讨论里补充信息。
+#
+# 与 issue-triage 同样的取舍：优先用 PROJECT_TOKEN（GITHUB_TOKEN 也能跑，留作兜底）。
+
+on:
+  issue_comment:
+    types: [created]
+  # 手动触发只用于验证脚本能不能跑：没有评论内容，走到特征判断就退出
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    if: github.event.comment.user.type != 'Bot'
+    steps:
+      - name: 命中远程执行特征时隐藏 / 删除评论
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_TOKEN || secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          NUM: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          NODE_ID: ${{ github.event.comment.node_id }}
+          AUTHOR: ${{ github.event.comment.user.login }}
+          ASSOC: ${{ github.event.author_association }}
+          BODY: ${{ github.event.comment.body }}
+        run: |
+          set -uo pipefail
+
+          # 自己 / 协作者 / 已有代码贡献的人不拦：他们真贴命令时是有意的（例如教人怎么复现）
+          case "$ASSOC" in
+            OWNER|MEMBER|COLLABORATOR|CONTRIBUTOR)
+              echo "「$ASSOC」的评论不检查"
+              exit 0
+              ;;
+          esac
+
+          # 远程执行特征：这几个写法在本项目的讨论里基本只会出现在钓鱼文案里。
+          # 刻意**不匹配**单独的 `Invoke-WebRequest` / `pwsh`：真用户演示 Windows 操作时可能贴。
+          # 只看「下载 → 执行」「iex / Invoke-Expression」「-EncodedCommand 长串」这几类。
+          pattern='iex[[:space:](]|Invoke-Expression|DownloadString|(irm|iwr|Invoke-WebRequest|curl|wget)[^|]*\|[[:space:]]*(iex|sh|bash)|-enc(odedcommand)?[[:space:]]+[A-Za-z0-9+/=]{40,}'
+          if ! printf '%s' "$BODY" | grep -Eqi "$pattern"; then
+            exit 0
+          fi
+
+          created=$(gh api "users/$AUTHOR" --jq '.created_at' 2>/dev/null || true)
+          age=""
+          if [ -n "$created" ]; then
+            age=$(( ( $(date +%s) - $(date -d "$created" +%s) ) / 86400 ))
+          fi
+
+          # 先隐藏为 spam：可逆，也会作为垃圾样本喂给 GitHub 的识别
+          gh api graphql \
+            -f query='mutation($id:ID!){minimizeComment(input:{subjectId:$id,classifier:SPAM}){minimizedComment{isMinimized}}}' \
+            -f id="$NODE_ID" \
+            --jq '.data.minimizeComment.minimizedComment.isMinimized'
+
+          action="已隐藏为 spam"
+          if [ -n "$age" ] && [ "$age" -lt 7 ]; then
+            gh api -X DELETE "repos/$REPO/issues/comments/$COMMENT_ID" > /dev/null
+            action="已删除（账号 ${age} 天）"
+          fi
+          echo "评论 $COMMENT_ID：$action"
+
+          {
+            echo "### 评论防钓鱼"
+            echo
+            echo "- 评论者：\`$AUTHOR\`（author_association=\`$ASSOC\`，账号年龄 ${age:-未知} 天）"
+            echo "- issue：#$NUM"
+            echo "- 命中规则：远程执行特征"
+            echo "- 处理：$action"
+          } >> "$GITHUB_STEP_SUMMARY"
