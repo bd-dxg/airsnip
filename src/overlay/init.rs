@@ -182,6 +182,7 @@ impl Overlay {
             pin_edit_target,
             text_edit: None,
             bar: None,
+            bar_h: 0,
             tip: toolbar::tip::Tip::default(),
             hwnd: HWND::default(),
             ime_old: HIMC(std::ptr::null_mut()),

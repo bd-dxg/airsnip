@@ -296,6 +296,36 @@ mod tests {
         SelRect { x, y, w, h }
     }
 
+    /// issue #254：拖拽选区（框选 / 拖手柄 / 平移）期间整条工具栏不画；
+    /// 尺寸提示的避让高度改由 `Overlay::reserved_bar_h` 提供，不随这个早退归零。
+    #[test]
+    fn hidden_layout_draws_nothing() {
+        let vis = all();
+        let s = sel(100, 100, 400, 300);
+        let hidden = Shown {
+            vis: &vis,
+            second: SecondRow::None,
+            show_output: true,
+            show_move: true,
+            hidden: true,
+        };
+        assert!(layout_ex(s, 1920, 1080, &hidden, base()).is_none());
+        // 第二行（文本字体行 / 水印行）也不单独留下一条
+        for second in [SecondRow::Text, SecondRow::Water { tiled: true }] {
+            let shown = Shown {
+                vis: &vis,
+                second,
+                show_output: true,
+                show_move: true,
+                hidden: true,
+            };
+            assert!(
+                layout_ex(s, 1920, 1080, &shown, base()).is_none(),
+                "隐藏时第二行也不应该出现"
+            );
+        }
+    }
+
     /// 默认全可见（EDT-16）：`vis` 传 `ToolbarConfig::default()` 即得与加此功能前一致的布局。
     fn shown<'a>(vis: &'a ToolbarConfig, text_row: bool) -> Shown<'a> {
         Shown {
@@ -304,6 +334,7 @@ mod tests {
             second: if text_row { SecondRow::Text } else { SecondRow::None },
             show_output: true,
             show_move: true,
+            hidden: false,
         }
     }
 
@@ -642,6 +673,7 @@ mod tests {
             second: SecondRow::None,
             show_output: false,
             show_move: false,
+            hidden: false,
         };
         let edit = layout_ex(s, 2560, 1440, &editing, base()).expect("应有工具栏");
         let is_output = |a: &Action| matches!(a, Action::Pin | Action::Longshot);
@@ -682,6 +714,7 @@ mod tests {
             second: SecondRow::Water { tiled: true },
             show_output: true,
             show_move: true,
+            hidden: false,
         };
         let tiled = layout_ex(s, 1920, 1080, &shown, ui).expect("应有工具栏");
         assert!(
@@ -734,6 +767,7 @@ mod tests {
             second: SecondRow::Water { tiled: true },
             show_output: true,
             show_move: true,
+            hidden: false,
         };
         let bar = layout_ex(sel(100, 100, 400, 300), 1920, 1080, &shown, ui).expect("应有工具栏");
         let track = bar
@@ -799,6 +833,7 @@ mod tests {
             second: crate::overlay::toolbar::SecondRow::Water { tiled: true },
             show_output: true,
             show_move: true,
+            hidden: false,
         };
         let bar = layout_ex(sel(10, 10, 600, 300), 800, 400, &shown, ui).expect("应有工具栏");
         let mut state = state;

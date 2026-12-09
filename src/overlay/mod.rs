@@ -196,6 +196,8 @@ pub struct Overlay {
     text_edit: Option<TextEdit>,
     /// 当前工具栏布局（选区存在时才有）。
     bar: Option<toolbar::Toolbar>,
+    /// 最近一次工具栏的高度（issue #254）：拖拽期间工具栏不画，尺寸提示仍按它避让，松手后位置不跳。
+    bar_h: i32,
     /// 悬浮提示状态（EDT-10）：悬停目标、延迟定时器与已弹气泡。
     tip: toolbar::tip::Tip,
     pub hwnd: HWND,
