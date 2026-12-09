@@ -60,6 +60,8 @@ impl super::super::Overlay {
                     py: y,
                 });
                 self.phase = Phase::Adjusting;
+                // issue #254：拖手柄期间工具栏让位（按下就隐藏，不等第一帧移动）
+                self.sync_toolbar_visibility();
             }
             // 平移整个选区：按住空格拖（CAP-2），或移动态下直接拖选区内空白（ADR 0036）。
             // `down_started_draw` 也在这里置位：双击空白的动作（复制 / 贴图）靠它区分
@@ -73,6 +75,8 @@ impl super::super::Overlay {
                     py: y,
                 });
                 self.phase = Phase::Adjusting;
+                // issue #254：平移选区期间工具栏让位
+                self.sync_toolbar_visibility();
             }
             // 移动对象：无位移的松手退化为单击选中（不进撤销栈）
             PickTarget::ObjBody(i) => self.begin_obj_drag(i, ObjHandle::Move, x, y),
@@ -265,7 +269,13 @@ impl super::super::Overlay {
                 other
             }
         };
+        // issue #254：松手要把工具栏收回来。选区矩形常常与拖拽中最后一帧相同，
+        // `set_selection` 会因 `same_rect` 早退，所以这一路必须显式重算一次。
+        let unchanged = crate::overlay::geometry::same_rect(self.selection, new);
         self.set_selection(new);
+        if unchanged {
+            self.sync_toolbar_visibility();
+        }
     }
 
     /// 双击（EDT-3 / EDT-4 / M3 / ADR 0036）：命中对象 → 编辑文本 / 恢复直线；命中色块 → 改色面板；

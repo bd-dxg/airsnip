@@ -43,6 +43,7 @@ impl App {
                 show_output: false,
                 // 贴图编辑模式选区锁定：没有「移动」按钮
                 show_move: false,
+                hidden: false,
             },
             ui,
         );

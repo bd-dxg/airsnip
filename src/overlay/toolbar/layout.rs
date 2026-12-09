@@ -48,6 +48,8 @@ pub struct Shown<'a> {
     pub show_output: bool,
     /// 选区是否可移动（ADR 0036）：贴图编辑模式选区锁定，「移动」按钮不画。
     pub show_move: bool,
+    /// 整个工具栏暂不绘制（issue #254）：框选 / 拖手柄 / 平移选区期间让画面干净，松手再出现。
+    pub hidden: bool,
 }
 
 impl Shown<'_> {
@@ -87,6 +89,10 @@ fn item_of(slot: ToolbarSlot, ui: Ui) -> Option<(Action, i32, i32)> {
 /// 元素按可见性裁剪、宽度按可见项重算；**全部元素都被隐藏时返回 `None`**（R4：工具栏整体不绘制，
 /// 尺寸提示、截图与出图不受影响）。
 pub fn layout_ex(sel: SelRect, screen_w: i32, screen_h: i32, shown: &Shown, ui: Ui) -> Option<Toolbar> {
+    // issue #254：拖拽选区期间整条工具栏都不画（尺寸提示的避让高度由 `Overlay::reserved_bar_h` 兜住）
+    if shown.hidden {
+        return None;
+    }
     let (row_h, h2) = (ui.px(H_BASE), ui.px(H2_BASE));
     let btn = ui.px(BTN_BASE);
     let (gap, sep, pad) = (ui.px(GAP_BASE), ui.px(SEP_BASE), ui.px(PAD_BASE));
