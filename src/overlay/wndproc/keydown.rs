@@ -95,6 +95,16 @@ pub(super) fn on_keydown(overlay: &mut Overlay, hwnd: HWND, wparam: WPARAM) -> L
         _ => {
             // 方向键微调（EDT-7 / CAP-2）：1px，Shift 5px；优先于工具切换键
             if let Some((dx, dy)) = crate::app::hotkey::arrow_step(vk, shift_down()) {
+                // 取色态（issue #255 / ADR 0055 §6）：方向键微调**采样点**而不是选中对象，
+                // 但**只在没有选区时**——框选完再按方向键仍平移选区、选中对象后仍移该对象
+                // （EDT-7 / CAP-2 原语义不许被取色抢掉，否则是行为回退）。
+                // 步进恒 1px：取色态 `Shift` 的职责只有切格式，
+                // 若这里也认 `Shift` 的 5px，按住 Shift 调完像素一松手格式就跟着跳。
+                if overlay.picker_nudges() {
+                    // `arrow_step` 在 Shift 下给 5px，取色态一律按 ±1 走
+                    overlay.nudge_picker(dx.signum(), dy.signum());
+                    return LRESULT(0);
+                }
                 overlay.nudge(dx, dy);
                 return LRESULT(0);
             }

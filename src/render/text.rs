@@ -21,6 +21,8 @@ use crate::editor::Kind;
 
 /// 默认字体族（与对象模型同源；Win10/11 自带中文字体）。
 pub const DEFAULT_FAMILY: &str = crate::editor::DEFAULT_FONT_FAMILY;
+/// 等宽字体族（纯数值读数用；Win7 起自带，不依赖后装字体）。
+pub const MONO_FAMILY: &str = "Consolas";
 /// 布局构造的高度上限与「不折行」时的宽度（单行文本用）。
 const MAX_LAYOUT: f32 = 100_000.0;
 
@@ -51,6 +53,24 @@ impl FontSpec {
     pub fn content(size: f32) -> Self {
         Self {
             family: Arc::from(DEFAULT_FAMILY),
+            size,
+            bold: false,
+            italic: false,
+        }
+    }
+
+    /// 等宽字体（只用于**纯数值**的实时读数）。
+    ///
+    /// 取色器的色值行每秒重画十几次，比例字体里 `1` 与 `8`、`f` 与 `3` 宽度不同，
+    /// 数值一变整行就横向抖一下（用户实测反馈）；等宽后每个字符占同一格，数字变化不影响排版。
+    ///
+    /// 族名只写 **Consolas**（Win7 起自带，不依赖 Cascadia Code 等后装字体）：
+    /// 它不含中文，但取色器的色值 / 坐标全是 ASCII，不会出豆腐块。
+    /// 未知族名会被 DirectWrite 回落到默认字体（`unknown_or_empty_family_falls_back_without_crashing`），
+    /// 极端情况下只是失去等宽，不会画不出东西。
+    pub fn mono(size: f32) -> Self {
+        Self {
+            family: Arc::from(MONO_FAMILY),
             size,
             bold: false,
             italic: false,

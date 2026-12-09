@@ -32,15 +32,16 @@ pub enum Format {
 
 impl Format {
     /// 循环顺序：HEX → RGB → HSL → HEX（默认 `Hex`，与设计 / 前端工具的习惯一致）。
+    /// 全部格式（循环顺序：HEX → RGB → HSL → HEX）。
+    ///
+    /// `next()` 与测试共用这一处顺序，加第四种格式只改这里。
     pub(crate) const ALL: [Format; 3] = [Format::Hex, Format::Rgb, Format::Hsl];
 
-    /// 下一个格式。
+    /// 下一个格式（从 `ALL` 推导，不另写一份 match）。
     pub(crate) fn next(self) -> Self {
-        match self {
-            Format::Hex => Format::Rgb,
-            Format::Rgb => Format::Hsl,
-            Format::Hsl => Format::Hex,
-        }
+        let n = Self::ALL.len();
+        let i = Self::ALL.iter().position(|f| *f == self).unwrap_or(0);
+        Self::ALL[(i + 1) % n]
     }
 
     /// 按本格式渲染 `c`。
