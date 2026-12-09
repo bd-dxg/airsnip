@@ -98,7 +98,7 @@ pub(super) fn draw(pixmap: &mut Pixmap, obj: &Object, transform: Transform, clip
     // 只支持平移（`bake_objects` 也只传 translate）；若以后传缩放 / 旋转，这段坐标换算要重做。
     debug_assert!(
         transform.sx == 1.0 && transform.sy == 1.0 && transform.kx == 0.0 && transform.ky == 0.0,
-        "水印绘制只支持平移变换（缩放/旋转会让 clip 换算失效）"
+        "watermark paint only supports translation (scale/rotate breaks the clip math)"
     );
     let (tx, ty) = (transform.tx, transform.ty);
     let clip = (
