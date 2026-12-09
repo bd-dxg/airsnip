@@ -15,14 +15,17 @@ use super::geometry::{SelRect, union_rect};
 pub(super) mod color;
 pub(super) mod draw;
 mod input;
+pub(super) mod magnifier;
 
 pub(in crate::overlay) use color::Rgba;
 pub(crate) use color::{Format, format_take};
 
 /// 取色器运行态。
 ///
-/// 采样点与鼠标位置**解耦**：PR1 里两者恒等（跟着准心走），PR2 加方向键 1px 微调后
-/// 采样点会偏离光标，届时只需改 `rx` / `ry`，`format` 与几何逻辑都不用动。
+/// 采样点与鼠标位置**半解耦**：平时跟着准心走，方向键微调后暂时偏离光标
+/// （`nudge_picker`），鼠标一旦真的移动（`WM_MOUSEMOVE` → `refresh_picker` →
+/// `set_point`）就立刻吸回来。鼠标不动时系统不发 `WM_MOUSEMOVE`，所以微调结果能稳住；
+/// 从用户视角看就是「不动鼠标时方向键管用」。
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Picker {
     /// 采样点（画布坐标，= 准心位置）。
@@ -32,7 +35,7 @@ pub(super) struct Picker {
     pub(super) format: Format,
     /// 采到的颜色（越界 / 画布外时为 `None`，此时不画浮层）。
     pub(super) color: Option<Rgba>,
-    /// 浮层矩形（色值框 + PR2 的放大镜整体）。
+    /// 浮层矩形（放大镜 + 色值框整体，`draw::layout` 算出）。
     pub(super) rect: Option<SelRect>,
 }
 
@@ -79,10 +82,6 @@ impl Picker {
     pub(super) fn text(&self) -> Option<String> {
         self.color.map(|c| self.format.render(c))
     }
-    /// 坐标文本 `( x, y )`：屏幕物理坐标 = 画布坐标 + 虚拟屏原点。
-    pub(super) fn coord_text(&self, origin_x: i32, origin_y: i32) -> String {
-        format!("( {}, {} )", self.rx + origin_x, self.ry + origin_y)
-    }
 }
 
 impl super::Overlay {
@@ -109,6 +108,52 @@ impl super::Overlay {
             // 回到移动态：按当前采样点重建浮层（不等下一次鼠标移动）
             self.refresh_picker(self.picker.rx, self.picker.ry);
         }
+        if let Some(r) = union_rect(old, self.picker.rect) {
+            self.repaint(r);
+        }
+    }
+
+    /// 方向键是否该微调**采样点**（ADR 0055 §6）。
+    ///
+    /// 比 `picker_shown()` 多一条「**没有选区也没有选中对象**」：按方向键平移选区
+    /// （ADR 0036）与移动选中对象（EDT-7）是已有语义，不能被取色抢掉。
+    /// 光标旁的准心取色不依赖方向键，框选完需要逐像素对准时用鼠标就行。
+    pub(super) fn picker_nudges(&self) -> bool {
+        self.picker_shown() && self.selection.is_none() && self.selected.is_none()
+    }
+
+    /// 采样点微调（方向键，ADR 0055 §6）。
+    ///
+    /// 采样点与鼠标位置**解耦**：微调后 `rx/ry` 与准心不再相等，
+    /// 这样用户可以不靠手抖去对准单个像素。
+    ///
+    /// 步进恒 1px（调用方传 ±1）：取色态 `Shift` 的职责只有切格式，
+    /// 若这里也接 `Shift` 的 5px，按住 Shift 调完像素一松手格式就跟着跳。
+    ///
+    /// **不返回是否需要重绘**：调用点（方向键分支）无论移没移动都要吃掉这个按键，
+    /// 返回值没人消费。内部分支自己处理重绘。
+    pub(in crate::overlay) fn nudge_picker(&mut self, dx: i32, dy: i32) {
+        if !self.picker_nudges() {
+            return;
+        }
+        let (w, h) = (self.original.width() as i32, self.original.height() as i32);
+        let nx = (self.picker.rx + dx).clamp(0, (w - 1).max(0));
+        let ny = (self.picker.ry + dy).clamp(0, (h - 1).max(0));
+        if nx == self.picker.rx && ny == self.picker.ry {
+            return;
+        }
+        let old = self.picker.rect;
+        self.picker.rx = nx;
+        self.picker.ry = ny;
+        self.picker.color = color::sample(&self.original, nx, ny);
+        // 浮层落点跟着采样点走（`layout` 以 `rx/ry` 为锥），否则微调后框会停在原地，
+        // 看起来像“按了没反应”——只有色值与放大镜内容变、位置不变。
+        self.picker.rect = draw::layout(
+            &self.picker,
+            self.display.width() as i32,
+            self.display.height() as i32,
+            self.ui,
+        );
         if let Some(r) = union_rect(old, self.picker.rect) {
             self.repaint(r);
         }
@@ -149,13 +194,6 @@ impl super::Overlay {
         if super::geometry::intersect_rect(rect, region).is_none() {
             return;
         }
-        draw::render(
-            &mut self.display,
-            &self.picker,
-            self.capture.origin_x,
-            self.capture.origin_y,
-            self.ui,
-            self.palette,
-        );
+        draw::render(&mut self.display, &self.picker, &self.original, self.ui, self.palette);
     }
 }
