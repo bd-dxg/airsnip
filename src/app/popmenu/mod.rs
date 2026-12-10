@@ -5,9 +5,10 @@
 //! 文件分工：`wnd` 窗口创建与消息分发、`draw` 上屏绘制。
 
 mod draw;
+mod outside;
 mod wnd;
 
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, SIZE, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     DEFAULT_GUI_FONT, DeleteDC, DeleteObject, GetDC, GetStockObject, GetTextExtentPoint32W, HBITMAP, HDC, ReleaseDC,
     SelectObject,
@@ -154,10 +155,14 @@ pub fn popup(owner: HWND, items: Vec<Item>, palette: &'static crate::theme::Pale
             return None;
         }
     }
+    let fg;
     let raw = Box::into_raw(Box::new(ctx));
     unsafe {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw as isize);
-        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        // 必须真激活窗口（不能用 SW_SHOWNOACTIVATE）：只有被激活过，点别处才会给到
+        // WM_ACTIVATE(WA_INACTIVE) 把菜单收掉。代价是右键托盘会把前台让给本进程——
+        // 这是托盘菜单的常规行为（系统原生菜单同理），不是无感改动。
+        let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetWindowPos(
             hwnd,
             Some(HWND_TOPMOST),
@@ -167,8 +172,30 @@ pub fn popup(owner: HWND, items: Vec<Item>, palette: &'static crate::theme::Pale
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         );
+        // 托盘右键的输入发生在 explorer，本进程抢前台可能被前台锁拒绝；
+        // 先 SetForegroundWindow 再 PostMessage(WM_NULL) 是托盘菜单的经典做法。
+        fg = SetForegroundWindow(hwnd).as_bool();
         let _ = SetFocus(Some(hwnd));
+        let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
     }
+    // 撞前台失败时才挂鼠标钩子：抢到了靠 WA_INACTIVE 就能关，少一个低级钩子
+    // （管理员权限进程装 WH_MOUSE_LL 容易被安全软件当输入监听误报）。
+    // 两个信号任一为真就算抢到：`SetForegroundWindow` 的返回值 + 当前前台是不是自己。
+    // 判错的代价不对称——多装一个钩子无害，漏装则菜单点外部又关不掉，所以宁可多装。
+    let activated = fg || unsafe { GetForegroundWindow() == hwnd };
+    let _guard = if activated {
+        None
+    } else {
+        outside::OutsideClick::install(
+            hwnd,
+            RECT {
+                left: x,
+                top: ypos,
+                right: x + w,
+                bottom: ypos + h,
+            },
+        )
+    };
     unsafe {
         draw::present(&*raw);
     }
@@ -180,6 +207,7 @@ pub fn popup(owner: HWND, items: Vec<Item>, palette: &'static crate::theme::Pale
             let _ = DispatchMessageW(&msg);
         }
     }
+    drop(_guard);
     let ctx = unsafe { Box::from_raw(raw) };
     let result = ctx.result;
     unsafe {
