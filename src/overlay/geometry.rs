@@ -132,7 +132,22 @@ pub(super) fn info_text_below(sel: SelRect, screen_h: i32, toolbar_h: i32, ui: U
 }
 
 /// 估算信息文本占位矩形（供脏区域与工具栏避让使用，宽度保守）。
-pub(super) fn text_rect(sel: SelRect, screen_w: i32, screen_h: i32, toolbar_h: i32, ui: Ui) -> SelRect {
+///
+/// `limit` 是选区所在显示器的工作区（ADR 0056），**与工具栏同一份边界**：
+/// 工具栏躲开任务栏、文字却压上去就会出现「一半看不见」。`None` 退回整个虚拟桌面
+/// （贴图编辑模式与单测）。
+///
+/// **「放上还是放下」的判定仍用 `screen_h`**：那个决定必须和 `layout` 里
+/// `info_text_below` 的口径一致，否则一边把文字放下面、一边把工具栏放下面，直接叠在一起。
+/// 夹边只作用于落点。
+pub(super) fn text_rect(
+    sel: SelRect,
+    screen_w: i32,
+    screen_h: i32,
+    toolbar_h: i32,
+    ui: Ui,
+    limit: Option<SelRect>,
+) -> SelRect {
     let (text_h, offset, pad_x) = (info_text_h(ui), info_offset(ui), info_pad_x(ui));
     let len = format!("{} × {}", sel.w, sel.h).chars().count() as i32;
     // 16px Segoe UI Semibold 下「1173 × 801」实测 92px，按 10px/字符估仍偏保守。
@@ -142,9 +157,18 @@ pub(super) fn text_rect(sel: SelRect, screen_w: i32, screen_h: i32, toolbar_h: i
     } else {
         sel.y - text_h - offset
     };
+    let bounds = limit.unwrap_or(SelRect {
+        x: 0,
+        y: 0,
+        w: screen_w,
+        h: screen_h,
+    });
+    let (lo_x, hi_x) = (bounds.x + 4, (bounds.x + bounds.w - 4).max(bounds.x + 4 + 1));
+    let (lo_y, hi_y) = (bounds.y + 2, (bounds.y + bounds.h - 2).max(bounds.y + 2 + 1));
+    let x = sel.x.clamp(lo_x, (hi_x - tw).max(lo_x));
     SelRect {
-        x: sel.x.min((screen_w - tw - 8).max(4)).max(4),
-        y: ty,
+        x,
+        y: ty.clamp(lo_y, (hi_y - text_h).max(lo_y)),
         w: tw,
         h: text_h,
     }

@@ -12,6 +12,7 @@ mod layout;
 mod line;
 pub(crate) mod linemenu;
 pub(crate) mod menu;
+mod place;
 pub(crate) mod tip;
 
 use std::sync::Arc;
@@ -435,7 +436,7 @@ mod tests {
         for ui in [base(), Ui::from_dpi(192)] {
             for s in cases {
                 let bar = layout(s, vw, vh, &all(), false, ui).rect;
-                let text = text_rect(s, vw, vh, bar.h, ui);
+                let text = text_rect(s, vw, vh, bar.h, ui, None);
                 assert!(
                     intersect_rect(bar, text).is_none(),
                     "工具栏 {bar:?} 与信息文字 {text:?} 重叠（选区 {s:?}）"
@@ -461,7 +462,7 @@ mod tests {
             ];
             for s in cases {
                 let bar = layout(s, vw, vh, &all(), true, ui);
-                let text = text_rect(s, vw, vh, bar.rect.h, ui);
+                let text = text_rect(s, vw, vh, bar.rect.h, ui, None);
                 assert!(
                     intersect_rect(bar.rect, text).is_none(),
                     "工具栏 {bar:?} 与信息文字 {text:?} 重叠"
@@ -952,6 +953,7 @@ mod tests {
         for (name, work) in works {
             let mut overlaps = Vec::new();
             let mut escapes = Vec::new();
+            let mut text_escapes = Vec::new();
             for second in [SecondRow::None, SecondRow::Text] {
                 let shown = Shown {
                     vis: &all,
@@ -975,7 +977,16 @@ mod tests {
                                 {
                                     escapes.push((s, bar.rect, second));
                                 }
-                                let text = text_rect(s, 1920, 1080, bar.rect.h, ui);
+                                let text = text_rect(s, 1920, 1080, bar.rect.h, ui, Some(work));
+                                // 尺寸提示与工具栏同一份边界（ADR 0056）：一块躲任务栏、一块压任务栏的
+                                // 观感是「宽 × 高 只剩一半」
+                                if text.x < work.x
+                                    || text.x + text.w > work.x + work.w
+                                    || text.y < work.y
+                                    || text.y + text.h > work.y + work.h
+                                {
+                                    text_escapes.push((s, text, second));
+                                }
                                 if intersect_rect(bar.rect, text).is_some() {
                                     overlaps.push((s, bar.rect, text, second));
                                 }
@@ -995,6 +1006,12 @@ mod tests {
                 "{name}：工具栏与信息文字重叠 {} 组，例如 {:?}",
                 overlaps.len(),
                 &overlaps[..overlaps.len().min(3)]
+            );
+            assert!(
+                text_escapes.is_empty(),
+                "{name}：尺寸提示越出工作区 {} 组，例如 {:?}",
+                text_escapes.len(),
+                &text_escapes[..text_escapes.len().min(3)]
             );
         }
     }
