@@ -88,7 +88,14 @@ fn item_of(slot: ToolbarSlot, ui: Ui) -> Option<(Action, i32, i32)> {
 /// 计算工具栏布局：优先放在选区下方，空间不足则放上方。
 /// 元素按可见性裁剪、宽度按可见项重算；**全部元素都被隐藏时返回 `None`**（R4：工具栏整体不绘制，
 /// 尺寸提示、截图与出图不受影响）。
-pub fn layout_ex(sel: SelRect, screen_w: i32, screen_h: i32, shown: &Shown, ui: Ui) -> Option<Toolbar> {
+pub fn layout_ex(
+    sel: SelRect,
+    screen_w: i32,
+    screen_h: i32,
+    shown: &Shown,
+    ui: Ui,
+    limit: Option<SelRect>,
+) -> Option<Toolbar> {
     // issue #254：拖拽选区期间整条工具栏都不画（尺寸提示的避让高度由 `Overlay::reserved_bar_h` 兜住）
     if shown.hidden {
         return None;
@@ -206,23 +213,51 @@ pub fn layout_ex(sel: SelRect, screen_w: i32, screen_h: i32, shown: &Shown, ui: 
     // 第二行相对工具栏顶部的偏移：第一行不存在时不留行间距
     let dy2 = total_h - h2;
     let w = w1.max(w2);
-    let x = sel.x.clamp(margin, (screen_w - w - margin).max(margin));
+    // 位置夹在 `limit`（选区所在显示器的工作区）里；`None` 退回整个虚拟桌面（旧行为）。
+    // 横跨两块屏时选区中线落在哪块屏，工具栏就整块留在那块屏：
+    // 否则它会贴着选区左边缘停在两屏接缝上，一半在左屏一半在右屏（两屏缩放不同时更明显）。
+    // 极窄的屏（工作区比工具栏还窄）退化成「至少留 1px」，总比画到隔壁屏上好。
+    let bounds = limit.unwrap_or(SelRect {
+        x: 0,
+        y: 0,
+        w: screen_w,
+        h: screen_h,
+    });
+    let (lo_x, hi_x) = (
+        bounds.x + margin,
+        (bounds.x + bounds.w - margin).max(bounds.x + margin + 1),
+    );
+    let (lo_y, hi_y) = (
+        bounds.y + ui.px(2.0),
+        (bounds.y + bounds.h - margin).max(bounds.y + ui.px(2.0) + 1),
+    );
+    let x = sel.x.clamp(lo_x, (hi_x - w).max(lo_x));
     // 信息文字占位（见 overlay::text_rect）：默认贴选区下方，与文字同侧时再让出一个文字高度；
     // 下方塞不下就翻到上方，且避开文字块（见 geometry::info_text_below）。
+    // **判定必须用整个虚拟屏高**：`text_rect` 那边也是这么算的，两处口径分叉就会一边把文字
+    // 放下面、一边把工具栏放下面，直接压在一起（单屏任务栏 40 的选区网格能扫出几十组）。
+    // `limit` 只用来夹位置，不参与「放上还是放下」的决策。
     // 贴图编辑模式（`show_output == false`）不画信息文字，也不为它预留空间。
     let show_output = shown.show_output;
     let offset = info_offset(ui);
     let text_below = show_output && info_text_below(sel, screen_h, total_h, ui);
     let below = sel.y + sel.h + offset + if text_below { info_text_h(ui) } else { 0 };
-    let y = if below + total_h + margin <= screen_h {
+    let y_raw = if below + total_h + margin <= hi_y {
         below
-    } else if show_output && text_below {
-        (sel.y - offset - total_h).max(ui.px(2.0))
-    } else if show_output {
-        (sel.y - info_text_h(ui) - offset - offset - total_h).max(ui.px(2.0))
+    } else if !show_output || text_below {
+        // 文字在下方（或压根没有文字）：工具栏挪到选区上方，不会碰到文字
+        (sel.y - offset - total_h).max(lo_y)
     } else {
-        (sel.y - offset - total_h).max(ui.px(2.0))
+        // 文字在上方：优先挪到文字之上；上方真放不下（选区贴着屏顶）才退到工作区底部
+        let above_text = sel.y - info_text_h(ui) - offset - offset - total_h;
+        if above_text >= lo_y {
+            above_text
+        } else {
+            (hi_y - total_h).max(lo_y)
+        }
     };
+    // 翻到上方仍出界（选区贴着屏顶）时夹回来：贴住这块屏的顶边，而不是画到隔壁屏上。
+    let y = y_raw.clamp(lo_y, (hi_y - total_h).max(lo_y));
     // 元素全被隐藏（只剩第二行或什么都没有）时，`first` 是**零尺寸哨兵**：
     // 绘制侧只在 `dividers` 非空时读 `first.y` / `first.h`，而 `dividers` 非空 ⟺ 第一行有元素。
     // 新增读取点请判 `w`/`h`，不要假定 `first` 一定有高度。
