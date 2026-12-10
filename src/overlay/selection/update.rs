@@ -5,6 +5,18 @@ use crate::overlay::geometry::{SelRect, expand_rect, same_rect, text_rect, union
 use crate::overlay::toolbar;
 
 impl crate::overlay::Overlay {
+    /// 工具栏位置的边界：选区所在显示器的工作区（见 `overlay::monitors`）。
+    ///
+    /// 贴图编辑（ADR 0028）例外——那里的选区是**小窗口的客户区坐标**，
+    /// 拿去查显示器会落到隔壁屏上，所以退回整个虚拟桌面的旧行为。
+    pub(in crate::overlay) fn bar_limit(&self, sel: SelRect) -> Option<SelRect> {
+        if self.locked_selection {
+            None
+        } else {
+            crate::overlay::monitors::work_area_for(sel)
+        }
+    }
+
     /// 拖拽开始 / 结束时重算工具栏（issue #254）：拖拽中整条不画，松手立刻回来。
     /// **不能只靠 `set_selection`**：松手时选区矩形往往与拖拽中的最后一帧相同，`same_rect` 会早退。
     pub(in crate::overlay) fn sync_toolbar_visibility(&mut self) {
@@ -16,7 +28,7 @@ impl crate::overlay::Overlay {
         };
         let before = self.bar.as_ref().map(|b| b.rect);
         let (vw, vh) = (self.display.width() as i32, self.display.height() as i32);
-        let new = toolbar::layout_ex(sel, vw, vh, &self.toolbar_shown(), self.ui);
+        let new = toolbar::layout_ex(sel, vw, vh, &self.toolbar_shown(), self.ui, self.bar_limit(sel));
         let after = new.as_ref().map(|b| b.rect);
         self.set_bar(new);
         if before == after {
@@ -51,7 +63,7 @@ impl crate::overlay::Overlay {
         self.color_panel = None;
         self.line_menu = None;
         self.badge_menu = None;
-        let bar = new.and_then(|s| toolbar::layout_ex(s, vw, vh, &self.toolbar_shown(), self.ui));
+        let bar = new.and_then(|s| toolbar::layout_ex(s, vw, vh, &self.toolbar_shown(), self.ui, self.bar_limit(s)));
         self.set_bar(bar);
         let new_chrome = self.chrome_rect();
 

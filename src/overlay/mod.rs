@@ -25,6 +25,7 @@ mod ime;
 mod init;
 mod interaction;
 mod linemenu;
+mod monitors;
 mod number_edit;
 mod objedit;
 mod opts;

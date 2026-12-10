@@ -46,6 +46,8 @@ impl App {
                 hidden: false,
             },
             ui,
+            // 探测只量与贴图同尺寸的工具栏有多宽：`probe` 是客户区坐标，没有屏幕可查
+            None,
         );
         let (margin, offset) = (ui.px(4.0), ui.px(8.0));
         let (content_w, content_h) = (cw as i32, ch as i32);
