@@ -91,6 +91,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARA
                 id if id == toast::TIMER_ID => overlay.on_toast_timer(),
                 id if id == super::fade::TIMER_ID => overlay.on_fade_timer(),
                 id if id == super::snap::ANIM_TIMER_ID => overlay.on_snap_anim_timer(),
+                id if id == super::snap::RETRY_TIMER_ID => overlay.on_retry_timer(),
                 id if id == super::water_preview::TIMER_ID => overlay.on_water_preview_timer(),
                 // 复制到剪贴板的「等回包」超时（OUT-1）：回包丢了也要能退出截图
                 id if id == super::annotate::COPY_WAIT_TIMER_ID => overlay.on_copy_wait_timeout(),
@@ -273,6 +274,7 @@ mod tests {
             ("cancel_hint", crate::overlay::cancel_hint::TIMER_ID),
             ("fade", crate::overlay::fade::TIMER_ID),
             ("snap_anim", crate::overlay::snap::ANIM_TIMER_ID),
+            ("snap_retry", crate::overlay::snap::RETRY_TIMER_ID),
             ("toast", crate::overlay::toast::TIMER_ID),
             ("water_preview", crate::overlay::water_preview::TIMER_ID),
             ("copy_wait", crate::overlay::annotate::COPY_WAIT_TIMER_ID),

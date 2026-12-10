@@ -41,17 +41,64 @@ fn control_query_follows_the_cursor() {
     s.mark_queried(10, 10);
     assert!(s.needs_query(40, 10), "走远应重查");
 
-    // 什么都没有的窗口（levels 空）：小范围移动不该白查
+    // 什么都没有的窗口（levels 空）：第一次不回包时仍按小步长补查，补够 `EMPTY_RETRY` 次才退回大步长
     let mut e = Snap::default();
     e.set_window(9, window);
     assert!(e.needs_query(10, 10), "刚换上窗口应补查一次");
     e.mark_queried(10, 10);
-    assert!(!e.needs_query(40, 10), "0 层的窗口小移动不应重查");
+    assert!(e.needs_query(40, 10), "空结果尚未补够时小移动也要重查（issue #269）");
+    while e.can_retry() {
+        e.take_retry();
+    }
+    assert!(!e.needs_query(40, 10), "补够后小移动不应再重查，要退到 120px 步长");
     assert!(e.needs_query(200, 10), "走很远才再试一次");
 
     // 换窗口 → 重新可查
     s.set_window(8, window);
     assert!(s.needs_query(10, 10));
+}
+
+/// 空结果补查（issue #269）：浏览器要收到第一次 UIA 请求才建无障碍树，那一次常是空的，
+/// 而用户悬停不动时不会有下一次鼠标移动——不补查就永远停在整块内容区。
+/// 补查必须**有次数上限**（否则自绘程序每 120ms 白查一次），且拿到层级后计数清零。
+///
+/// 配额是「查一次才扣一次」（`can_retry` 只读不扣）：若先扣后发，而此刻 worker 正忙
+/// （浏览器首次建树时最常见），两次配额就白白浪费在没发出去的请求上（ADR 0056）。
+#[test]
+fn empty_reply_retries_a_few_times_then_gives_up() {
+    let win = SelRect {
+        x: 0,
+        y: 0,
+        w: 400,
+        h: 300,
+    };
+    let mut s = Snap::default();
+    assert!(!s.can_retry(), "没有窗口候选时不应补查");
+    s.set_window(7, win);
+
+    // `can_retry` 只读：反复问不会耗掉配额
+    for _ in 0..5 {
+        assert!(s.can_retry(), "只读判断不应扣配额");
+    }
+    for i in 1..=EMPTY_RETRY {
+        assert!(s.can_retry(), "第 {i} 次补查应放行");
+        s.take_retry();
+    }
+    assert!(!s.can_retry(), "补到上限后不再无限重试");
+
+    // 拿到层级后清零：下次真空了还能再补（滚到另一个页面）
+    s.reset_retries();
+    assert!(s.can_retry(), "拿到层级后应重新可补查");
+
+    // 已经回包到控件层时不需要补查
+    s.reset_retries();
+    s.set_levels(vec![SelRect {
+        x: 8,
+        y: 8,
+        w: 40,
+        h: 20,
+    }]);
+    assert!(!s.can_retry(), "已经有控件层级时不应再补查");
 }
 
 /// 三档亮度（ADR 0039）：只有「控件比整窗细」才回贴原图成全亮；整窗一档必须留在半亮。

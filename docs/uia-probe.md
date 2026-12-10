@@ -195,6 +195,129 @@ ApplicationFrameWindow（UWP） 层级 0
 探针早期测的耗时数据仍然有意义（成本量级相同），但**不能用来判断「能不能拿到控件」**。
 
 
+## 第七轮实测（issue #269：浏览器网页元素 / DOM 下钻）
+
+背景：ADR 0039 的控件级捕捉在浏览器里一直只能吸到**整块内容区**。这一轮先确认
+「是浏览器不给 DOM」还是「我们下钻的路走错了」——结论是后者，而且有两个叠加原因。
+
+道具：`cargo run --release --example dom-probe -- [类名子串] [标题子串] [x y] [--dump]`
+（与 `overlay::uia::worker::query` 同一套下钻路径，`--dump` 改成整棵树 BFS）。
+
+### 现象：停在同一块内容区，层级恒为 1
+
+Edge（GitHub issue 页）+ 光标在正文各处采样，修前：
+
+```
+(497,283) 层级 1 耗时 8ms 最深 2512x1440 ''[Intermediate D3D Window]
+(975,263) 层级 1 耗时 8ms 最深 2512x1440 ''[Intermediate D3D Window]
+```
+
+BFS dump 把原因摆出来了——`BrowserRootView` 有两个同面积子节点：
+
+```
+D1 ct=50033 2512x1440@0,0 class='Intermediate D3D Window' name=''      ← 合成层，没有子元素
+D1 ct=50033 2512x1440@0,0 class='BrowserRootView'  name='… - Microsoft Edge'  ← 真正的浏览器 UI 主干
+```
+
+`child_at` 取「面积最小」时两者面积相同、D3D 排前面，于是选中 D3D；
+`GetFirstChildElement` 返回空 → 下钻在 L0 就停。
+
+### 第二道门槛：深度 12 不够
+
+绕开 D3D 后能进树，但 Chromium 到按钮级是 **14–16 层**：
+
+```
+L0 BrowserRootView → L1 NonClientView → L2 BrowserFrameViewWin → L3 BrowserView
+→ L4 MultiContentsView → L5 Chrome_WidgetWin_1 → L6 Document
+→ L7…L14 各级 div / container
+→ L14 ct=50000 91x28 'prc-Button-ButtonBase-9n-Xk' name='Preview: timeline options'
+```
+
+`MAX_DEPTH` 原为 12，改 16 后 GitHub 页可取到按钮级。
+
+### DOM 的 provider 在哪：就在顶层窗口自己那棵树上
+
+枚举子孙窗口确认过：`Chrome_RenderWidgetHostHWND`（标题「Chrome Legacy Window」）
+单独查也有 DOM，但**没必要走那条路**——顶层窗口树里的
+`MultiContentsView → Chrome_WidgetWin_1` 分支下面直接就是 `Document`：
+
+```
+D6 ct=50033 1254x1352@108,187 class='Chrome_WidgetWin_1' name=''
+  D7 ct=50030 1254x1352@108,187 class='' name='airsnip dom probe'    ← Document
+    D8 ct=50020 1254x47  … name='DOM 下钻测试'
+    D8 ct=50000 108x49   … name='提交按钮'
+    D8 ct=50004 320x39   … name='输入框'
+    D8 ct=50036 154x83   …（表格）→ D9 ct=50029 表格行 → D10 ct=50029 单元格
+```
+
+### 修后的下钻结果（同一台机器）
+
+| 场景 | 修前 | 修后 | 最深层 |
+| --- | --- | --- | --- |
+| GitHub issue 页（光标在「timeline options」按钮上） | 1 层 | **16 层** | `91x28 ct=50000`「Preview: timeline options」 |
+| 自建测试页：提交按钮 | 0–1 层 | 8 层 | `108x49 ct=50000`「提交按钮」 |
+| 自建测试页：表格 | 0–1 层 | 10 层 | `86x39 ct=50029`「第一行」（单元格级） |
+| 本地 Markdown（长段落） | 1 层 | 8 层 | `ct=50020` 整段文本节点（UIA 语义如此，滚轮可退一层） |
+
+### 第三个真 bug：「与窗口等大就停」在 Edge 最大化时提前中止
+
+探针看不出来的一条（它的 `dig` 只做 `clip`、不比较窗口尺寸）。`worker::query` 原有：
+
+```rust
+if c.2 >= req.frame.2 && c.3 >= req.frame.3 { break; }   // 等大 → 停止下钻
+```
+
+Edge 最大化时 `NonClientView` / `BrowserView` 与 DWM 边框**完全等大**（`2512×1440`），
+于是刚进 L1 就断，永远停在整窗；Chrome 普通窗口因为 DWM 边框比内容大一圈（阴影），
+那条永不触发——这就是「Chrome 行、Edge 不行」的全部原因。
+
+改成「等大的层不记进层级、但 `cur = child` 继续往下」后，两个浏览器都通（真机 + 集成测试
+`web_element_drill_down_reaches_dom` 双重确认）：
+
+| 浏览器 | 修正前 | 修正后 | 最深层 |
+| --- | --- | --- | --- |
+| Chrome（普通窗口） | 12–16 层（本来就能用） | 12–16 层 | `232x42` 按钮 / `260x147` 卡片 |
+| Edge（最大化） | **1 层（整窗）** | **12–15 层** | `232x42` 标题行 / `260x147` 卡片 |
+
+### 耗时：涨了，但仍在预算内
+
+| 阶段 | 单次查询 |
+| --- | --- |
+| 修前（停在 D3D） | 7–16ms |
+| 修后（走到 DOM） | **20–110ms**（同一窗口重复查 20–60ms，首次对某浏览器窗口 50–75ms） |
+
+全部在 worker 线程里，UI 线程零等待。代价表现为「整窗先亮、几十毫秒后才收紧」。
+
+### 关键：**不需要** `--force-renderer-accessibility`
+
+issue 里担心的「要不要让浏览器临时打开辅助功能」不用做——Chromium **收到 UIA 请求才建
+无障碍树**，正好就是「只在悬停那一下才要，待机不碰」。实测（无任何启动参数）：
+
+- 第一次查内容区：走到 `Chrome_WidgetWin_1` 就断（6–7 层）；
+- **紧接着第二次**：稳定拿到 `Document` 与全部元素。
+
+于是需要「空结果补查」：用户悬停不动时没有下一次 `WM_MOUSEMOVE`，旧逻辑（0 层用
+120px 步长才重试）等于永远收不紧。现在回包为空就用一次性 `SetTimer`（120ms × 最多 2 次）
+补查，拿到层级后计数清零。
+
+### 其他程序的覆盖（同一批实测）
+
+| 程序 | 层级 | 最深层 |
+| --- | --- | --- |
+| 微信（`Qt51514QWindowIcon`） | **1 层** | `MMUIRenderSubWindowHW` = 整个聊天区（自绘） |
+| 今序 / Dayweave（Tauri + WebView2） | **10 层** | `dw-fl-title-btn`「12月11日 周五」、`dw-fl-pool-tab`「未来安排 0」 |
+| 火绒（`HLBRMainUI`） | **0 层**（普通 / 管理员权限都一样） | 无子元素，退回客户区兑底 |
+
+微信与火绒的表现符合 ADR 0039 已知边界（自绘界面只能到客户区），**不是本次改动
+引入的回归**——它们在修前也是这个结果。今序是 WebView2，与 Chromium 同源。
+
+### 未测
+
+- **Firefox**：开发机没装，未验证（Chromium / Edge 已通）。
+- Edge 与 Chrome 的差异必须先跑真机：`worker::query` 的"等大就停"只在 Edge 最大化时才
+  触发，而探针里没写那一行——**探针与实现在结构上不同步时，探针会给你假绿灯**。
+- 跨屏 / 混合 DPI 下的浏览器（与既有「无多屏环境」的限制一致）。
+
 ## 结论（截至目前）
 
 - 耗时：正常情况远高于要求（p95 4.7–16ms），坐标差异有确定处理方案，权限不是障碍。
