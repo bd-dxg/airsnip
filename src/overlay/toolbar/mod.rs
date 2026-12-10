@@ -12,6 +12,7 @@ mod layout;
 mod line;
 pub(crate) mod linemenu;
 pub(crate) mod menu;
+mod place;
 pub(crate) mod tip;
 
 use std::sync::Arc;
@@ -309,7 +310,7 @@ mod tests {
             show_move: true,
             hidden: true,
         };
-        assert!(layout_ex(s, 1920, 1080, &hidden, base()).is_none());
+        assert!(layout_ex(s, 1920, 1080, &hidden, base(), None).is_none());
         // 第二行（文本字体行 / 水印行）也不单独留下一条
         for second in [SecondRow::Text, SecondRow::Water { tiled: true }] {
             let shown = Shown {
@@ -320,7 +321,7 @@ mod tests {
                 hidden: true,
             };
             assert!(
-                layout_ex(s, 1920, 1080, &shown, base()).is_none(),
+                layout_ex(s, 1920, 1080, &shown, base(), None).is_none(),
                 "隐藏时第二行也不应该出现"
             );
         }
@@ -340,7 +341,7 @@ mod tests {
 
     /// 普通截图场景的布局（工具栏必须存在）。
     fn layout(s: SelRect, vw: i32, vh: i32, vis: &ToolbarConfig, text_row: bool, ui: Ui) -> Toolbar {
-        layout_ex(s, vw, vh, &shown(vis, text_row), ui).expect("元素未全隐藏时应有工具栏")
+        layout_ex(s, vw, vh, &shown(vis, text_row), ui, None).expect("元素未全隐藏时应有工具栏")
     }
 
     /// 全可见时的工具栏配置。
@@ -435,7 +436,7 @@ mod tests {
         for ui in [base(), Ui::from_dpi(192)] {
             for s in cases {
                 let bar = layout(s, vw, vh, &all(), false, ui).rect;
-                let text = text_rect(s, vw, vh, bar.h, ui);
+                let text = text_rect(s, vw, vh, bar.h, ui, None);
                 assert!(
                     intersect_rect(bar, text).is_none(),
                     "工具栏 {bar:?} 与信息文字 {text:?} 重叠（选区 {s:?}）"
@@ -461,7 +462,7 @@ mod tests {
             ];
             for s in cases {
                 let bar = layout(s, vw, vh, &all(), true, ui);
-                let text = text_rect(s, vw, vh, bar.rect.h, ui);
+                let text = text_rect(s, vw, vh, bar.rect.h, ui, None);
                 assert!(
                     intersect_rect(bar.rect, text).is_none(),
                     "工具栏 {bar:?} 与信息文字 {text:?} 重叠"
@@ -618,7 +619,7 @@ mod tests {
         for g in ToolbarGroup::ALL {
             vis.set_group_visible(g, false);
         }
-        assert!(layout_ex(s, 2560, 1440, &shown(&vis, true), base()).is_none());
+        assert!(layout_ex(s, 2560, 1440, &shown(&vis, true), base(), None).is_none());
 
         vis.set_visible(ToolbarSlot::Save, true);
         let bar = layout(s, 2560, 1440, &vis, true, base());
@@ -667,7 +668,7 @@ mod tests {
     fn output_group_hidden_when_editing() {
         let s = sel(100, 100, 400, 300);
         let vis = all();
-        let full = layout_ex(s, 2560, 1440, &shown(&vis, false), base()).expect("应有工具栏");
+        let full = layout_ex(s, 2560, 1440, &shown(&vis, false), base(), None).expect("应有工具栏");
         let editing = Shown {
             vis: &vis,
             second: SecondRow::None,
@@ -675,7 +676,7 @@ mod tests {
             show_move: false,
             hidden: false,
         };
-        let edit = layout_ex(s, 2560, 1440, &editing, base()).expect("应有工具栏");
+        let edit = layout_ex(s, 2560, 1440, &editing, base(), None).expect("应有工具栏");
         let is_output = |a: &Action| matches!(a, Action::Pin | Action::Longshot);
         assert!(full.hits.iter().any(|(_, a)| *a == Action::Pin));
         assert!(!edit.hits.iter().any(|(_, a)| is_output(a)), "编辑模式不应有输出组");
@@ -716,7 +717,7 @@ mod tests {
             show_move: true,
             hidden: false,
         };
-        let tiled = layout_ex(s, 1920, 1080, &shown, ui).expect("应有工具栏");
+        let tiled = layout_ex(s, 1920, 1080, &shown, ui, None).expect("应有工具栏");
         assert!(
             tiled.hits.iter().any(|(_, a)| *a == Action::WaterAlpha),
             "透明度滑杆应有命中区"
@@ -726,7 +727,7 @@ mod tests {
             "平铺时应有间距滑杆"
         );
         shown.second = SecondRow::Water { tiled: false };
-        let single = layout_ex(s, 1920, 1080, &shown, ui).expect("应有工具栏");
+        let single = layout_ex(s, 1920, 1080, &shown, ui, None).expect("应有工具栏");
         assert!(
             !single.hits.iter().any(|(_, a)| *a == Action::WaterGap),
             "单个水印没有间距滑杆"
@@ -769,7 +770,7 @@ mod tests {
             show_move: true,
             hidden: false,
         };
-        let bar = layout_ex(sel(100, 100, 400, 300), 1920, 1080, &shown, ui).expect("应有工具栏");
+        let bar = layout_ex(sel(100, 100, 400, 300), 1920, 1080, &shown, ui, None).expect("应有工具栏");
         let track = bar
             .hits
             .iter()
@@ -835,7 +836,7 @@ mod tests {
             show_move: true,
             hidden: false,
         };
-        let bar = layout_ex(sel(10, 10, 600, 300), 800, 400, &shown, ui).expect("应有工具栏");
+        let bar = layout_ex(sel(10, 10, 600, 300), 800, 400, &shown, ui, None).expect("应有工具栏");
         let mut state = state;
         state.tool = Some(Tool::Watermark);
         state.second = crate::overlay::toolbar::SecondRow::Water { tiled: true };
@@ -848,5 +849,170 @@ mod tests {
         let path = std::env::temp_dir().join("airsnip-toolbar-water.png");
         std::fs::write(&path, pm.encode_png().expect("png")).expect("写入 dump");
         eprintln!("已输出 {path:?}");
+    }
+    /// 多屏：选区横跨两块屏时，工具栏必须整块留在**选区所占最多的那块屏**里。
+    /// 过去按整个虚拟桌面 clamp，工具栏会停在两屏接缝上——一半左屏一半右屏。
+    #[test]
+    fn toolbar_stays_on_one_monitor() {
+        let ui = base();
+        let all = all();
+        let shown = Shown {
+            vis: &all,
+            second: SecondRow::None,
+            show_output: true,
+            show_move: true,
+            hidden: false,
+        };
+        // 两块 1920 屏并排：左 0..1920、右 1920..3840（各留 40px 任务栏）
+        let left = SelRect {
+            x: 0,
+            y: 0,
+            w: 1920,
+            h: 1040,
+        };
+        let right = SelRect {
+            x: 1920,
+            y: 0,
+            w: 1920,
+            h: 1040,
+        };
+        // 选区 1700..2600：右屏占 680、左屏占 220 → 归右屏
+        let s = sel(1700, 300, 900, 400);
+        for (limit, name) in [(right, "右屏"), (left, "左屏")] {
+            let bar = layout_ex(s, 3840, 1080, &shown, ui, Some(limit)).expect("应有工具栏");
+            assert!(
+                bar.rect.x >= limit.x && bar.rect.x + bar.rect.w <= limit.x + limit.w,
+                "{name}：工具栏 {:?} 横向越出 {limit:?}",
+                bar.rect
+            );
+            assert!(
+                bar.rect.y >= limit.y && bar.rect.y + bar.rect.h <= limit.y + limit.h,
+                "{name}：工具栏 {:?} 纵向越出 {limit:?}",
+                bar.rect
+            );
+        }
+        // 对照：没有边界（旧行为）时它确实会跨屏，说明上面测的是新逻辑而不是恒真条件
+        let free = layout_ex(s, 3840, 1080, &shown, ui, None).expect("应有工具栏");
+        assert!(
+            free.rect.x < 1920 && free.rect.x + free.rect.w > 1920,
+            "旧行为本应跨屏（用例前提不成立）：{:?}",
+            free.rect
+        );
+    }
+
+    /// 单屏 1920×1080 扫一遍选区网格：工具栏不能和信息文字叠在一起，也不能越出工作区。
+    ///
+    /// 任务栏四边各扫一次（Win11 25H2 起可放顶部/左侧/右侧）：`rcWork` 已经把任务栏扣掉，
+    /// 工具栏边界全取自工作区四边，所以这里不该有「任务栏在底部」的隐含假设。
+    ///
+    /// 这条防的是「两处口径分叉」：`text_rect` 决定文字放上还是放下时用的是**虚拟屏高**，
+    /// 工具栏若改用工作区底边去判，同一种情形两边会得出相反结论，直接压在一起。
+    #[test]
+    fn bar_never_overlaps_info_text_on_single_screen() {
+        let ui = base();
+        let all = all();
+        // 底部 / 顶部 / 左侧 / 右侧任务栏（1920×1080，任务栏厚 40 / 80）
+        let works = [
+            (
+                "底部任务栏",
+                SelRect {
+                    x: 0,
+                    y: 0,
+                    w: 1920,
+                    h: 1040,
+                },
+            ),
+            (
+                "顶部任务栏",
+                SelRect {
+                    x: 0,
+                    y: 40,
+                    w: 1920,
+                    h: 1040,
+                },
+            ),
+            (
+                "左侧任务栏",
+                SelRect {
+                    x: 80,
+                    y: 0,
+                    w: 1840,
+                    h: 1080,
+                },
+            ),
+            (
+                "右侧任务栏",
+                SelRect {
+                    x: 0,
+                    y: 0,
+                    w: 1840,
+                    h: 1080,
+                },
+            ),
+        ];
+        for (name, work) in works {
+            let mut overlaps = Vec::new();
+            let mut escapes = Vec::new();
+            let mut text_escapes = Vec::new();
+            for second in [SecondRow::None, SecondRow::Text] {
+                let shown = Shown {
+                    vis: &all,
+                    second,
+                    show_output: true,
+                    show_move: true,
+                    hidden: false,
+                };
+                for y in [0, 20, 40, 80, 200, 600, 900, 1000] {
+                    for h in [40, 100, 300, 600, 960] {
+                        for w in [100, 600, 1600] {
+                            for x in [0, 50, 100, 300, 1600, 1800] {
+                                let s = sel(x, y, w, h);
+                                let Some(bar) = layout_ex(s, 1920, 1080, &shown, ui, Some(work)) else {
+                                    continue;
+                                };
+                                if bar.rect.x < work.x
+                                    || bar.rect.x + bar.rect.w > work.x + work.w
+                                    || bar.rect.y < work.y
+                                    || bar.rect.y + bar.rect.h > work.y + work.h
+                                {
+                                    escapes.push((s, bar.rect, second));
+                                }
+                                let text = text_rect(s, 1920, 1080, bar.rect.h, ui, Some(work));
+                                // 尺寸提示与工具栏同一份边界（ADR 0056）：一块躲任务栏、一块压任务栏的
+                                // 观感是「宽 × 高 只剩一半」
+                                if text.x < work.x
+                                    || text.x + text.w > work.x + work.w
+                                    || text.y < work.y
+                                    || text.y + text.h > work.y + work.h
+                                {
+                                    text_escapes.push((s, text, second));
+                                }
+                                if intersect_rect(bar.rect, text).is_some() {
+                                    overlaps.push((s, bar.rect, text, second));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            assert!(
+                escapes.is_empty(),
+                "{name}：工具栏越出工作区 {} 组，例如 {:?}",
+                escapes.len(),
+                &escapes[..escapes.len().min(3)]
+            );
+            assert!(
+                overlaps.is_empty(),
+                "{name}：工具栏与信息文字重叠 {} 组，例如 {:?}",
+                overlaps.len(),
+                &overlaps[..overlaps.len().min(3)]
+            );
+            assert!(
+                text_escapes.is_empty(),
+                "{name}：尺寸提示越出工作区 {} 组，例如 {:?}",
+                text_escapes.len(),
+                &text_escapes[..text_escapes.len().min(3)]
+            );
+        }
     }
 }

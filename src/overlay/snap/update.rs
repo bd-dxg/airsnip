@@ -11,11 +11,18 @@ use super::hit;
 
 /// 候选的尺寸提示矩形：与选区用同一套避让（`text_rect`），再夹回屏幕内。
 /// 最大化窗口的候选贴着屏幕底边，不夹的话提示会画到屏幕外，等于没画。
-pub(in crate::overlay) fn candidate_text_rect(rect: SelRect, vw: i32, vh: i32, ui: Ui) -> SelRect {
-    let mut r = text_rect(rect, vw, vh, 0, ui);
+/// `limit` 为候选所在显示器的工作区（ADR 0056）；`None` 退回整个虚拟屏。
+pub(in crate::overlay) fn candidate_text_rect(
+    rect: SelRect,
+    vw: i32,
+    vh: i32,
+    ui: Ui,
+    limit: Option<SelRect>,
+) -> SelRect {
+    let mut r = text_rect(rect, vw, vh, 0, ui, limit);
     // 上下各留 2px；屏太小放不下时宁可贴顶（不能给 `clamp` 传反了的上下界）
-    let lo = 2;
-    let hi = (vh - r.h - 2).max(lo);
+    let lo = limit.map_or(2, |l| l.y + 2);
+    let hi = (limit.map_or(vh, |l| l.y + l.h) - r.h - 2).max(lo);
     r.y = r.y.clamp(lo, hi);
     r
 }
@@ -102,7 +109,7 @@ impl crate::overlay::Overlay {
         let mut dirty = None;
         for r in [old, new].into_iter().flatten() {
             let a = expand_rect(r, 2);
-            let b = candidate_text_rect(r, vw, vh, self.ui);
+            let b = candidate_text_rect(r, vw, vh, self.ui, self.bar_limit(r));
             dirty = union_rect(union_rect(dirty, Some(a)), Some(b));
         }
         // 窗口没有尺寸提示，外扩 2px 只为了盖住候选边框可能的溢出

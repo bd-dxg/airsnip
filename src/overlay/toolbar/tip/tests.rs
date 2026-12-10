@@ -25,6 +25,8 @@ fn bar_at(sel: SelRect, vw: i32, vh: i32) -> Toolbar {
             hidden: false,
         },
         base(),
+        // 提示气泡的用例不涉及多屏边界
+        None,
     )
     .expect("元素未全隐藏时应有工具栏")
 }

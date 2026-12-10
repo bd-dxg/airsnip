@@ -7,7 +7,7 @@
 
 use crate::render;
 
-use super::super::geometry::{SelRect, expand_rect, intersect_rect, text_rect, union_rect};
+use super::super::geometry::{SelRect, expand_rect, intersect_rect, union_rect};
 use super::super::objedit;
 
 /// 对象包围框与控制柄的脏区外扩基准值（手柄画在包围盒之外）。
@@ -54,13 +54,13 @@ impl super::super::Overlay {
         let hud = match self.selection {
             Some(sel) if !self.locked_selection => {
                 let bar_h = self.bar.as_ref().map(|b| b.rect.h).unwrap_or(0);
-                Some(text_rect(sel, w, h, bar_h, self.ui))
+                Some(self.info_text_rect(sel, w, h, bar_h))
             }
             // 窗口吸附的候选尺寸提示（ADR 0037）：没有工具栏，避让高度按 0 算
             _ => self
                 .snap
                 .candidate
-                .map(|c| super::super::snap::candidate_text_rect(c, w, h, self.ui)),
+                .map(|c| super::super::snap::candidate_text_rect(c, w, h, self.ui, self.bar_limit(c))),
         };
         if let Some(hud) = hud {
             r = grow_for_blocks(r, std::iter::once(hud), 0);
