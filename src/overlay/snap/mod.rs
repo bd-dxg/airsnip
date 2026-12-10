@@ -55,9 +55,18 @@ pub(super) const REQUERY_STEP: i32 = 24;
 /// 上一次查询什么都没拿到（该程序不暴露子元素，比如自绘界面 / UWP 宿主）时，
 /// 要用大得多的步长才重试，否则鼠标每挪一点就白查一次。
 pub(super) const REQUERY_STEP_EMPTY: i32 = 120;
+/// 空结果时**主动补查**的次数上限（issue #269）：Chromium 收到第一次 UIA 请求才开始
+/// 建无障碍树，紧接着那次查询常常是空的；用户停住不动时不会有下一次 `WM_MOUSEMOVE`，
+/// 于是「悬停在浏览器上」永远只能停在整块内容区。补查用一次性定时器（不轮询）。
+pub(super) const EMPTY_RETRY: u8 = 2;
+/// 补查的延迟（毫秒）：Chromium 建树是异步的，太快会又碰到空。
+pub(super) const RETRY_DELAY_MS: u32 = 120;
 
 /// 候选框过渡定时器 id（实现在 `anim`，这里转发一份供 `wndproc` 与 `recapture` 用）。
 pub(super) const ANIM_TIMER_ID: usize = anim::TIMER_ID;
+
+/// 空结果补查用的一次性定时器 id（见 `EMPTY_RETRY`）。
+pub(super) const RETRY_TIMER_ID: usize = 9;
 
 /// 吸附状态（CAP-6 / ADR 0037 / ADR 0039）。
 #[derive(Default)]
@@ -74,6 +83,8 @@ pub(super) struct Snap {
     levels: levels::Levels,
     /// 上次发起控件级查询时的光标位置（覆盖层坐标）。
     pub(super) last_query: Option<(i32, i32)>,
+    /// 当前窗口已经用掉几次「空结果补查」（`EMPTY_RETRY` 为上限，换窗口清零）。
+    pub(super) empty_retries: u8,
     /// 正在做的大小过渡（`None` = 静止）。
     anim: Option<anim::Anim>,
     /// 按下但还没决定「选整窗」还是「自由框选」。
@@ -99,6 +110,7 @@ impl Snap {
         self.window = Some(rect);
         self.levels.clear();
         self.last_query = None;
+        self.empty_retries = 0;
         self.candidate = Some(rect);
     }
 
@@ -119,7 +131,9 @@ impl Snap {
     /// - 光标离开候选（跨到另一个控件）→ 立即重查；
     /// - 光标在候选内但已走 `REQUERY_STEP` 以上 → 也重查（否则在大元素里永远细化不下去）。
     pub(super) fn needs_query(&self, x: i32, y: i32) -> bool {
-        let step = if self.levels.is_empty() {
+        // 空结果的前 `EMPTY_RETRY` 次仍按小步长重查（配合 `snap::control` 的空结果补查，
+        // 让浏览器这种「第一次查才发现要建树」的目标能自己收紧）；配额用完才退回大步长
+        let step = if self.exhausted_empty() {
             REQUERY_STEP_EMPTY
         } else {
             REQUERY_STEP
@@ -137,6 +151,29 @@ impl Snap {
     /// 记下这次查询的光标位置。
     pub(super) fn mark_queried(&mut self, x: i32, y: i32) {
         self.last_query = Some((x, y));
+    }
+
+    /// 空结果且补查配额已用完（此时才该退回 `REQUERY_STEP_EMPTY` 的大步长）。
+    fn exhausted_empty(&self) -> bool {
+        self.levels.is_empty() && self.empty_retries >= EMPTY_RETRY
+    }
+
+    /// 空结果回包：是否**还有**补查配额（只读，不扣配额）。
+    /// 只在「当前候选还是整窗」时算数——已经钻到控件的窗口不需要补查。
+    pub(super) fn can_retry(&self) -> bool {
+        self.levels.is_empty() && self.window.is_some() && self.empty_retries < EMPTY_RETRY
+    }
+
+    /// 扣一次补查配额。**只在真的把请求发出去之后调**：
+    /// 若先扣配额再发现 worker 忙（浏览器首次建树时最常见的状态）就白白浪费一次，
+    /// 两次都用完后悬浮在浏览器上就永远停在整窗（ADR 0056）。
+    pub(super) fn take_retry(&mut self) {
+        self.empty_retries = self.empty_retries.saturating_add(1);
+    }
+
+    /// 清掉「已补查」计数（已经拿到层级，之后再空就是真的空）。
+    pub(super) fn reset_retries(&mut self) {
+        self.empty_retries = 0;
     }
 
     /// 直接换显示矩形（不做动画）。
@@ -187,6 +224,7 @@ impl Snap {
         self.prev_window = None;
         self.levels.clear();
         self.last_query = None;
+        self.empty_retries = 0;
         self.anim = None;
         (self.candidate.take(), self.window.take())
     }

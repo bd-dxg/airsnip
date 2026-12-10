@@ -22,7 +22,8 @@ pub(in crate::overlay) fn candidate_text_rect(rect: SelRect, vw: i32, vh: i32, u
 
 impl crate::overlay::Overlay {
     /// 吸附是否生效：开关打开、没有选区（贴图编辑模式的选区从第一帧就锁定）、没在拖框。
-    fn snap_enabled(&self) -> bool {
+    /// `snap` 子模块的几个入口（`update` / `control`）共用这一道门。
+    pub(super) fn snap_enabled(&self) -> bool {
         self.window_snap && !self.locked_selection && self.selection.is_none() && self.drag.is_none()
     }
 

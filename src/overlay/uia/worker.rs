@@ -6,29 +6,26 @@
 //!
 //! 为什么必须是独立线程：实测目标进程无响应时 `ElementFromPointBuildCache` **会阻塞 10 秒**
 //! （`docs/uia-probe.md` 第四轮），同步调用覆盖层的 UI 线程等于让鼠标键盘死 10 秒。
+//!
+//! 树遍历算法在 `drill`，这里只管线程、请求通道与 COM 初始化。
 
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::UI::Accessibility::{
-    AutomationElementMode_Full, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement,
-    IUIAutomationTreeWalker, UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
-    UIA_NamePropertyId, UIA_ProcessIdPropertyId,
+    AutomationElementMode_Full, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationTreeWalker,
+    UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_NamePropertyId,
+    UIA_ProcessIdPropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use super::super::wndproc::WM_SNAP_RESULT;
 use super::debug;
-use super::geom;
+pub(super) use super::drill::levels_at;
 pub(super) use super::geom::Rect4;
-
-/// 向下最多钻几层（实测 Chromium 页面约 6 层，留点余量）。
-const MAX_DEPTH: usize = 12;
-/// 一次查询最多访问多少个元素（树可能很大，比如 Chromium 上千节点，必须能随时停）。
-const NODE_BUDGET: usize = 400;
 
 /// 一次查询请求。
 pub(super) struct Request {
@@ -107,13 +104,13 @@ fn run(rx: Receiver<Request>, overlay: HWND, replies: Arc<Mutex<Option<Reply>>>)
 
     while let Ok(req) = rx.recv() {
         let t0 = Instant::now();
-        let (levels, error) = query(&uia, &cache, &walker, &req);
+        let levels = levels_at(&uia, &cache, &walker, req.hwnd, (req.x, req.y), req.frame);
         let reply = Reply {
             seq: req.seq,
             hwnd: req.hwnd,
             levels,
             elapsed_ms: t0.elapsed().as_millis() as u64,
-            error,
+            error: None,
         };
         debug(&format!(
             "seq={} 点({},{}) → 层级 {} 耗时 {}ms 错误 {:?}",
@@ -186,109 +183,16 @@ fn build_cache(uia: &IUIAutomation) -> Option<IUIAutomationCacheRequest> {
     }
 }
 
-/// 从**目标窗口自己的元素树**往下找「包含光标的那个子元素」，返回「由深到浅」的层级矩形。
-///
-/// 为什么不用 `ElementFromPoint`：它做的是**全局命中测试**，而截图覆盖层铺满屏幕且最上层，
-/// 于是一定先命中覆盖层自己（实测日志：`根进程 …(airsnip.overlay)`）——控件级永远不会生效。
-/// 从 `ElementFromHandle` 向下走则完全不依赖全局命中：覆盖层、全屏遮挡物都影响不到它。
-fn query(
-    uia: &IUIAutomation,
-    cache: &IUIAutomationCacheRequest,
-    walker: &IUIAutomationTreeWalker,
-    req: &Request,
-) -> (Vec<Rect4>, Option<String>) {
-    let hwnd = HWND(req.hwnd as *mut core::ffi::c_void);
-    let root = match unsafe { uia.ElementFromHandleBuildCache(hwnd, cache) } {
-        Ok(e) => e,
-        Err(e) => return (Vec::new(), Some(e.message())),
-    };
-    // 由浅到深走一遍，只进「包含光标、面积最小」的那个子元素
-    let mut path: Vec<Rect4> = Vec::new();
-    let mut cur = root;
-    let mut budget = NODE_BUDGET;
-    for _ in 0..MAX_DEPTH {
-        let Some((child, rect)) = child_at(walker, cache, &cur, (req.x, req.y), &mut budget) else {
-            break;
-        };
-        // 与窗口等大（或更大）的层没有信息量，到此为止
-        let Some(c) = geom::clip(rect, req.frame) else {
-            break;
-        };
-        if c.2 >= req.frame.2 && c.3 >= req.frame.3 {
-            break;
-        }
-        path.push(c);
-        cur = child;
-    }
-    // 一点子元素都没拿到（自绘界面 / UWP 宿主）：至少给一层「客户区」。
-    // 截窗口内容而不要标题栏与边框是高频需求，而这层不靠 UIA，两个 Win32 调用就能拿。
-    if path.is_empty()
-        && let Some(ca) = geom::client_area(req.hwnd, req.frame)
-    {
-        path.push(ca);
-    }
-    debug(&format!(
-        "点({},{}) 框 {:?} → 下钻 {} 层 {:?}",
-        req.x,
-        req.y,
-        req.frame,
-        path.len(),
-        path
-    ));
-    // 由深到浅给覆盖层用（滚轮往上是父级）
-    path.reverse();
-    (path, None)
-}
-
-/// 在 `parent` 的子元素里挑包含光标的那个（多个重叠时取**面积最小**的），返回元素与其矩形。
-/// `budget` 是这次查询的总节点预算：树可能很浅也可能很大（Chromium 上千节点），要能随时停。
-fn child_at(
-    walker: &IUIAutomationTreeWalker,
-    cache: &IUIAutomationCacheRequest,
-    parent: &IUIAutomationElement,
-    point: (i32, i32),
-    budget: &mut usize,
-) -> Option<(IUIAutomationElement, Rect4)> {
-    let mut child = unsafe { walker.GetFirstChildElementBuildCache(parent, cache) }.ok()?;
-    let mut best: Option<(IUIAutomationElement, Rect4)> = None;
-    loop {
-        if *budget == 0 {
-            break;
-        }
-        *budget -= 1;
-        if let Some(r) = rect_of(&child)
-            && geom::contains(r, point)
-        {
-            let area = r.2 as i64 * r.3 as i64;
-            let better = best.as_ref().is_none_or(|(_, b)| area < b.2 as i64 * b.3 as i64);
-            if better {
-                best = Some((child.clone(), r));
-            }
-        }
-        match unsafe { walker.GetNextSiblingElementBuildCache(&child, cache) } {
-            Ok(next) => child = next,
-            // 走到最后一个兄弟（`Err(S_OK)`）或出错：结束
-            Err(_) => break,
-        }
-    }
-    best
-}
-
-fn rect_of(el: &IUIAutomationElement) -> Option<Rect4> {
-    unsafe {
-        let rc: RECT = el.CachedBoundingRectangle().ok()?;
-        Some((rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GW_HWNDNEXT, GetClassNameW, GetTopWindow, GetWindow, GetWindowRect, IsIconic, IsWindowVisible,
+        GW_HWNDNEXT, GetClassNameW, GetTopWindow, GetWindow, GetWindowTextW, IsIconic, IsWindowVisible,
     };
 
-    /// 真桌面集成测试（需手动触发）：逐个可见顶层窗口，取中心点跑一次 `query()`，
+    /// 真桌面集成测试（需手动触发）：逐个可见顶层窗口，取中心点跑一次下钻，
     /// 打印层级数与层级矩形。控件级不对劲时先跑它：
     /// 层级 0 = 该程序不暴露子元素（或窗口元素都拿不到），有层级 = 能下钻。
     /// 因为现在是从 `ElementFromHandle` 往下走，**即使窗口被遮住也能测**（与截图时的行为一致）。
@@ -303,34 +207,30 @@ mod tests {
         let mut seen = 0;
         while !hwnd.is_invalid() {
             if unsafe { IsWindowVisible(hwnd).as_bool() } && !unsafe { IsIconic(hwnd).as_bool() } {
-                let mut buf = [0u16; 128];
-                let n = unsafe { GetClassNameW(hwnd, &mut buf) };
-                let class = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
-                let mut rc = RECT::default();
-                if unsafe { GetWindowRect(hwnd, &mut rc) }.is_ok() {
-                    let frame = (rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top);
-                    if frame.2 > 40 && frame.3 > 40 {
-                        let req = Request {
-                            seq: 1,
-                            hwnd: hwnd.0 as isize,
-                            x: frame.0 + frame.2 / 2,
-                            y: frame.1 + frame.3 / 2,
-                            frame,
-                        };
-                        let (levels, err) = query(&uia, &cache, &walker, &req);
-                        println!(
-                            "{} 框{}x{}@{},{} → 层级 {} {:?} {:?}",
-                            class,
-                            frame.2,
-                            frame.3,
-                            frame.0,
-                            frame.1,
-                            levels.len(),
-                            levels.first(),
-                            err
-                        );
-                        seen += 1;
-                    }
+                let class = class_of(hwnd);
+                if let Some(frame) = dwm_frame(hwnd)
+                    && frame.2 > 40
+                    && frame.3 > 40
+                {
+                    let levels = levels_at(
+                        &uia,
+                        &cache,
+                        &walker,
+                        hwnd.0 as isize,
+                        (frame.0 + frame.2 / 2, frame.1 + frame.3 / 2),
+                        frame,
+                    );
+                    println!(
+                        "{} 框{}x{}@{},{} → 层级 {} {:?}",
+                        class,
+                        frame.2,
+                        frame.3,
+                        frame.0,
+                        frame.1,
+                        levels.len(),
+                        levels.first()
+                    );
+                    seen += 1;
                 }
             }
             hwnd = match unsafe { GetWindow(hwnd, GW_HWNDNEXT) } {
@@ -339,6 +239,90 @@ mod tests {
             };
         }
         println!("共 {seen} 个窗口");
+    }
+
+    /// 真桌面集成测试（需手动触发）：**浏览器里的网页元素**能不能下钻到按钮级（issue #269）。
+    ///
+    /// 把浏览器窗口铺满屏幕、光标停在正文里某个按钮上再跑：
+    /// `cargo test -- --ignored --nocapture web_element`
+    ///
+    /// 判据：至少有一个浏览器窗口的层级数 > 6（越过浏览器自己的 UI 框架就说明进到 DOM 了），
+    /// 且最深层矩形比整窗小。修前这里的层级恒为 1。
+    #[test]
+    #[ignore = "需要真实桌面 + 一个浏览器窗口"]
+    fn web_element_drill_down_reaches_dom() {
+        let Some((uia, cache, walker)) = init_uia() else {
+            panic!("UIA 初始化失败");
+        };
+        let mut hwnd = unsafe { GetTopWindow(None) }.unwrap_or_default();
+        let mut best = 0usize;
+        while !hwnd.is_invalid() {
+            if unsafe { IsWindowVisible(hwnd).as_bool() } && !unsafe { IsIconic(hwnd).as_bool() } {
+                let class = class_of(hwnd);
+                // 只测浏览器：Chromium 系（Chrome / Edge）窗口类都是 `Chrome_WidgetWin_1`
+                if class.contains("Chrome_WidgetWin") {
+                    let title = window_title(hwnd);
+                    // **必须用 DWM 扩展边框**：跟 `snap::hit` 与下钻的口径一致，
+                    // 用 `GetWindowRect` 会多出阴影，于是「与窗口等大就跳过」那条判不出来，
+                    // 测试会比真实截图宽松（上一版就是这么漏掉 Edge 问题的）。
+                    let Some(frame) = dwm_frame(hwnd) else {
+                        continue;
+                    };
+                    if frame.2 > 40 && frame.3 > 40 {
+                        // 采窗口内的多点：浏览器自己的工具栏会先命中，只有正文区能进 DOM
+                        for (ix, iy) in [(2, 3), (4, 4), (6, 5), (4, 7)] {
+                            let x = frame.0 + frame.2 * ix / 8;
+                            let y = frame.1 + frame.3 * iy / 8;
+                            let levels = levels_at(&uia, &cache, &walker, hwnd.0 as isize, (x, y), frame);
+                            println!(
+                                "{class} [{title}] 点({x},{y}) → 层级 {} 最深 {:?}",
+                                levels.len(),
+                                levels.first()
+                            );
+                            best = best.max(levels.len());
+                        }
+                    }
+                }
+            }
+            hwnd = match unsafe { GetWindow(hwnd, GW_HWNDNEXT) } {
+                Ok(h) => h,
+                Err(_) => break,
+            };
+        }
+        assert!(
+            best > 6,
+            "浏览器里应能越过 UI 框架进到 DOM（层级 > 6），实测最多 {best} 层；\
+             确认有一个浏览器窗口开着且正文不为空"
+        );
+    }
+
+    fn class_of(h: HWND) -> String {
+        let mut buf = [0u16; 128];
+        let n = unsafe { GetClassNameW(h, &mut buf) };
+        String::from_utf16_lossy(&buf[..n.max(0) as usize])
+    }
+
+    fn window_title(h: HWND) -> String {
+        let mut buf = [0u16; 160];
+        let n = unsafe { GetWindowTextW(h, &mut buf) };
+        let s = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        s.chars().take(28).collect()
+    }
+
+    /// DWM 扩展边框（与 `overlay::snap::hit` 同一口径）。
+    fn dwm_frame(h: HWND) -> Option<Rect4> {
+        let mut rc = RECT::default();
+        unsafe {
+            DwmGetWindowAttribute(
+                h,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                (&raw mut rc).cast(),
+                size_of::<RECT>() as u32,
+            )
+        }
+        .ok()?;
+        let (w, ht) = (rc.right - rc.left, rc.bottom - rc.top);
+        (w > 0 && ht > 0).then_some((rc.left, rc.top, w, ht))
     }
 
     // 矩形工具（`clip` / `contains` / 客户区兜底）的用例已随实现搬到 `uia::geom`。
