@@ -3,7 +3,7 @@
 //! 上屏 DIB 重建。窗口过程见 `super::wndproc`，交互见 `interact`。
 
 use tiny_skia::Pixmap;
-use windows::Win32::Foundation::{HINSTANCE, HWND, RECT};
+use windows::Win32::Foundation::{HINSTANCE, HWND, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{BitBlt, GetDC, ReleaseDC, SRCCOPY};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -18,6 +18,26 @@ use crate::theme::{self, Theme};
 
 use super::controls::{self, Section, W};
 use super::{Panel, WINDOW_CLASS};
+
+/// 在工作区内水平 / 垂直居中。
+///
+/// 多屏下不能拿 `GetSystemMetrics(SM_CXSCREEN/SM_CYSCREEN)` 算中心（那是**主屏**）：
+/// 副屏在主屏左侧时它的 x 区间是负数，居中结果会跨回主屏（ADR 0057）。
+/// 抽成纯函数是为了能单测副屏负坐标区间——真实多屏环境 CI 不具备。
+pub(super) fn center_in(work: RECT, w: i32, h: i32) -> (i32, i32) {
+    (
+        work.left + ((work.right - work.left) - w) / 2,
+        work.top + ((work.bottom - work.top) - h) / 2,
+    )
+}
+
+/// 把外框夹回工作区；工作区比窗口还小时贴左上（`i32::clamp` 在 min > max 时会 panic，`.max` 必须留着）。
+pub(super) fn clamp_into(work: RECT, x: i32, y: i32, w: i32, h: i32) -> (i32, i32) {
+    (
+        x.clamp(work.left, (work.right - w).max(work.left)),
+        y.clamp(work.top, (work.bottom - h).max(work.top)),
+    )
+}
 
 /// 创建设置窗口：初始按 scale=1 粗建，创建后按真实 DPI 校正。
 pub(super) fn create_window(hinstance: HINSTANCE, panel: &mut Panel) -> Result<HWND, String> {
@@ -65,8 +85,11 @@ pub(super) fn create_window(hinstance: HINSTANCE, panel: &mut Panel) -> Result<H
         };
         let _ = AdjustWindowRectEx(&mut rect, STYLE, false, WINDOW_EX_STYLE(0));
         let (sw, sh) = (rect.right - rect.left, rect.bottom - rect.top);
-        let cx = (GetSystemMetrics(SM_CXSCREEN) - sw) / 2;
-        let cy = (GetSystemMetrics(SM_CYSCREEN) - sh) / 2;
+        // 居中到**光标所在那块屏**：托盘在副屏点开时，设置窗口也该出现在副屏
+        let mut cursor = POINT::default();
+        // 查询失败时 cursor 停在 (0,0)，退回主屏原点那块屏——宁可位置不准也不能建不出窗口
+        let _ = GetCursorPos(&mut cursor);
+        let (cx, cy) = center_in(crate::app::work_area_at(cursor.x, cursor.y), sw, sh);
 
         let title: Vec<u16> = K::WindowTitle.text().encode_utf16().chain([0]).collect();
         let hwnd = CreateWindowExW(
@@ -179,13 +202,59 @@ impl Panel {
             let (outer_w, outer_h) = (w + nc_w, ch + nc_h);
             let nx = wr.left + ((cr.right - cr.left) - w) / 2;
             let ny = wr.top + ((cr.bottom - cr.top) - ch) / 2;
-            // 缩放变大后窗口可能超出屏幕：夹回屏幕内（放不下时贴左上角）
-            let sw = GetSystemMetrics(SM_CXSCREEN);
-            let sh = GetSystemMetrics(SM_CYSCREEN);
-            let nx = nx.clamp(0, (sw - outer_w).max(0));
-            let ny = ny.clamp(0, (sh - outer_h).max(0));
+            // 缩放变大后窗口可能超出屏幕：夹回**本窗口所在显示器**的工作区（放不下时贴左上角）
+            // 用窗口中心点选屏：这时窗口还没落位，中心点是它能代表的唯一位置
+            let work = crate::app::work_area_at(nx + outer_w / 2, ny + outer_h / 2);
+            let (nx, ny) = clamp_into(work, nx, ny, outer_w, outer_h);
             let _ = SetWindowPos(hwnd, None, nx, ny, outer_w, outer_h, SWP_NOZORDER);
         }
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::*;
+
+    fn rect(l: i32, t: i32, r: i32, b: i32) -> RECT {
+        RECT {
+            left: l,
+            top: t,
+            right: r,
+            bottom: b,
+        }
+    }
+
+    /// 主屏左侧的副屏（x 全为负）：居中必须落在 `-1920..0`，不能被 `(主屏宽 - w) / 2` 拽回主屏。
+    #[test]
+    fn centers_on_secondary_monitor_with_negative_x() {
+        let work = rect(-1920, 0, 0, 1080);
+        let (x, y) = center_in(work, 560, 600);
+        assert_eq!(x, -1920 + (1920 - 560) / 2);
+        assert_eq!(y, (1080 - 600) / 2);
+        assert!(x + 560 <= 0, "窗口越出副屏：x={x}");
+    }
+
+    /// 副屏在主屏上方时 y 为负，同一套算法成立。
+    #[test]
+    fn centers_on_monitor_above_main() {
+        let (x, y) = center_in(rect(0, -1080, 1920, 0), 560, 600);
+        assert_eq!(x, (1920 - 560) / 2);
+        assert!(y < 0 && y + 600 <= 0, "窗口越出上方副屏：y={y}");
+    }
+
+    /// 缩放变大后窗口比工作区还大：贴左上，不 panic（`min > max` 会让 `clamp` panic）。
+    #[test]
+    fn clamps_oversized_window_to_top_left() {
+        let (x, y) = clamp_into(rect(-1920, 0, 0, 1080), -1500, 900, 2400, 1200);
+        assert_eq!((x, y), (-1920, 0));
+    }
+
+    /// 正常尺寸：贴着工作区右下角外面时被夹回，落在副屏内而不是主屏。
+    #[test]
+    fn clamps_into_its_own_monitor() {
+        let (x, y) = clamp_into(rect(-1920, 0, 0, 1080), -20, 1050, 560, 600);
+        assert_eq!(x, -560);
+        assert_eq!(y, 480);
     }
 }
 
