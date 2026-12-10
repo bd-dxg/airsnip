@@ -71,11 +71,11 @@ pub(super) struct Snap {
     /// 上一帧画过的窗口矩形：换窗口 / 窗口移动时它要从半亮改回暗，整块得重绘。
     prev_window: Option<SelRect>,
     /// 控件层级（由深到浅，已裁到窗口内）；空 = 没有更细的信息。
-    pub(super) levels: levels::Levels,
+    levels: levels::Levels,
     /// 上次发起控件级查询时的光标位置（覆盖层坐标）。
     pub(super) last_query: Option<(i32, i32)>,
     /// 正在做的大小过渡（`None` = 静止）。
-    pub(super) anim: Option<anim::Anim>,
+    anim: Option<anim::Anim>,
     /// 按下但还没决定「选整窗」还是「自由框选」。
     pub(super) pending: Option<Pending>,
 }

@@ -5,7 +5,7 @@
 /// 取消截图的分层步骤（OUT-3 / ADR 0027）：由内向外逐层回退，
 /// 只有会丢标注时才需确认。
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) enum CancelStep {
+pub(in crate::overlay) enum CancelStep {
     /// 收起取色面板。
     ColorPanel,
     /// 收起线型下拉（EDT-18）。
@@ -24,7 +24,7 @@ pub(super) enum CancelStep {
 
 /// 取消分层决策（纯函数，便于单测）：面板优先于输入，输入优先于退出；
 /// 有标注时进入二次确认。
-pub(super) fn cancel_step(
+pub(in crate::overlay) fn cancel_step(
     color_panel: bool,
     line_menu: bool,
     badge_menu: bool,
