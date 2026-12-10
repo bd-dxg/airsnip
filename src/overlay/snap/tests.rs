@@ -126,9 +126,13 @@ fn candidate_hint_stays_on_screen() {
         w: vw,
         h: vh,
     };
-    let r = candidate_text_rect(full, vw, vh, ui);
+    let r = candidate_text_rect(full, vw, vh, ui, None);
     assert!(r.y >= 0 && r.y + r.h <= vh, "提示应留在屏内：{r:?}");
-    assert_eq!(r.x, text_rect(full, vw, vh, 0, ui).x, "横向沿用 `text_rect` 的贴边规则");
+    assert_eq!(
+        r.x,
+        text_rect(full, vw, vh, 0, ui, None).x,
+        "横向沿用 `text_rect` 的贴边规则"
+    );
 
     // 屏幕中部的普通窗口：与选区同一套避让（上方放得下就放上方，ADR 0036 后一直是这个规则）
     let win = SelRect {
@@ -137,7 +141,16 @@ fn candidate_hint_stays_on_screen() {
         w: 600,
         h: 400,
     };
-    let r = candidate_text_rect(win, vw, vh, ui);
-    assert_eq!(r, text_rect(win, vw, vh, 0, ui), "放得下时不应改动位置");
+    let r = candidate_text_rect(win, vw, vh, ui, None);
+    assert_eq!(r, text_rect(win, vw, vh, 0, ui, None), "放得下时不应改动位置");
     assert!(r.y + r.h <= win.y, "上方放得下时提示应在窗口上方：{r:?}");
+    // 任务栏在底（ADR 0056）：提示不能落到 `rcWork` 下方那一截上
+    let work = SelRect {
+        x: 0,
+        y: 0,
+        w: vw,
+        h: vh - 40,
+    };
+    let r = candidate_text_rect(full, vw, vh, ui, Some(work));
+    assert!(r.y + r.h <= work.y + work.h, "提示越出工作区：{r:?} vs {work:?}");
 }

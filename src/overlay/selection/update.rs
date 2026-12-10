@@ -17,6 +17,14 @@ impl crate::overlay::Overlay {
         }
     }
 
+    /// 尺寸提示矩形：与工具栏共用同一份边界（`bar_limit`，ADR 0056）。
+    ///
+    /// 工具栏躲开任务栏、文字却压在任务栏上就会出现「一半看得见」——两处必须同一口径。
+    /// 贴图编辑模式没有提示（`bar_limit` 返回 `None`，提示也不会被画）。
+    pub(in crate::overlay) fn info_text_rect(&self, sel: SelRect, vw: i32, vh: i32, bar_h: i32) -> SelRect {
+        text_rect(sel, vw, vh, bar_h, self.ui, self.bar_limit(sel))
+    }
+
     /// 拖拽开始 / 结束时重算工具栏（issue #254）：拖拽中整条不画，松手立刻回来。
     /// **不能只靠 `set_selection`**：松手时选区矩形往往与拖拽中的最后一帧相同，`same_rect` 会早退。
     pub(in crate::overlay) fn sync_toolbar_visibility(&mut self) {
@@ -40,7 +48,7 @@ impl crate::overlay::Overlay {
             union_rect(before.map(|r| expand_rect(r, 2)), after.map(|r| expand_rect(r, 2))),
             old_tip,
         );
-        let dirty = union_rect(dirty, Some(text_rect(sel, vw, vh, self.reserved_bar_h(), self.ui)));
+        let dirty = union_rect(dirty, Some(self.info_text_rect(sel, vw, vh, self.reserved_bar_h())));
         if let Some(d) = dirty {
             self.repaint(d);
         }
@@ -70,11 +78,14 @@ impl crate::overlay::Overlay {
         let mut dirty: Option<SelRect> = None;
         let bar_h = self.reserved_bar_h();
         let pad = self.dirty_pad();
+        // 尺寸提示：新旧位置都按各自选区的工作区算，否则跨屏 / 贴任务栏时旧的残影不会被擦掉
+        let old_text = old.map(|o| self.info_text_rect(o, vw, vh, bar_h));
+        let new_text = new.map(|n| self.info_text_rect(n, vw, vh, bar_h));
         for r in [
             old.map(|o| expand_rect(o, pad)),
             new.map(|n| expand_rect(n, pad)),
-            old.map(|o| text_rect(o, vw, vh, bar_h, self.ui)),
-            new.map(|n| text_rect(n, vw, vh, bar_h, self.ui)),
+            old_text,
+            new_text,
             old_chrome.map(|b| expand_rect(b, 2)),
             new_chrome.map(|b| expand_rect(b, 2)),
             old_tip,
