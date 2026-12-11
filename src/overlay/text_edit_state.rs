@@ -394,7 +394,8 @@ mod tests {
         assert_eq!(e.caret, e.chars.len());
     }
 
-    /// issue #220：轻提示并进输入框区域（框外那段也要进脏区，否则提示消失后留残影）。    #[test]
+    /// issue #220：轻提示并进输入框区域（框外那段也要进脏区，否则提示消失后留残影）。
+    #[test]
     fn region_covers_hint_below_box() {
         let mut e = edit();
         let base = e.region();

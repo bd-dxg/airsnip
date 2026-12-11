@@ -124,7 +124,8 @@ mod tests {
         );
     }
 
-    /// 聚光圆角：烘焙后四角保持暗化，中心恢复原图亮度，且裁剪原点正确平移。    #[test]
+    /// 聚光圆角：烘焙后四角保持暗化，中心恢复原图亮度，且裁剪原点正确平移。
+    #[test]
     fn glow_corner_stays_dim_in_bake() {
         let mut p = canvas(60, 60);
         let obj = Object {
