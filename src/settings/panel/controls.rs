@@ -161,6 +161,8 @@ pub enum RowId {
     WindowSnap,
     /// 控件级捕捉（CAP-6 二级 / ADR 0039）：在整窗吸附上再下钻到 UIA 子控件。
     ControlSnap,
+    /// 首屏快捷键提示（ADR 0057，issue #271）：没有选区时在屏幕左侧列按键。
+    KeyHints,
     /// 打开日志文件夹（SYS-9 / ADR 0046）：长截图日志常开，用户只需把文件取出来；
     /// 按钮行为复用 `output::quick::open_folder`。
     OpenLogFolder,
@@ -511,6 +513,7 @@ mod tests {
                     RowId::DoubleClick,
                     RowId::WindowSnap,
                     RowId::ControlSnap,
+                    RowId::KeyHints,
                     RowId::OpenLogFolder,
                 ],
                 Section::Hotkeys => {

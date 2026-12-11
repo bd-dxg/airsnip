@@ -110,6 +110,8 @@ impl App {
             // 贴图编辑模式选区锁定（ADR 0028），吸附天然不生效；照配置传即可
             window_snap: self.config.window_snap,
             control_snap: self.config.control_snap,
+            // 贴图编辑模式选区锁定，提示天然不出现（`hints_visible`），照配置传即可
+            key_hints: self.config.key_hints,
             colors: self.config.swatch_colors,
             color_index: self.config.color_index,
             line_style: self.config.line_style,

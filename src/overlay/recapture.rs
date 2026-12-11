@@ -61,6 +61,10 @@ impl Overlay {
         self.first_paint = true;
         let (w, h) = (self.display.width() as i32, self.display.height() as i32);
         self.repaint(SelRect { x: 0, y: 0, w, h });
+        // 整屏重绘时 `hints.rect` 已经被 `reset_interaction` 清掉（没画提示），
+        // 重新落位并补一次局部重绘，让它回到「刚打开覆盖层」的样子。
+        // **这一下不能省**：上面那次整屏 `repaint` 跑的时候提示还不存在，指望着它“顺带画回”是不成立的。
+        self.sync_hints();
         self.apply_cursor_now(self.hwnd);
     }
 
@@ -111,6 +115,9 @@ impl Overlay {
         // 窗口吸附（CAP-6 / ADR 0037）：旧候选作废（整屏重绘会一并擦掉）
         self.snap = super::snap::Snap::default();
         self.bar = None;
+        // 首屏快捷键提示（ADR 0057）：重新截图 = 回到「刚打开、还没框选」，提示也要重新出现。
+        // 这里只重置状态（保留上次鼠标位置）；重绘后面由调用方的整屏重绘 + `sync_hints` 负责。
+        self.reset_hints();
         self.phase = Phase::Adjusting;
         self.viewport = None;
         self.cancelled = false;

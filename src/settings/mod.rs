@@ -48,6 +48,9 @@ pub struct Config {
     /// 控件级捕捉（CAP-6 二级，ADR 0039，默认开）：在整窗吸附上再下钻到 UIA 子控件，滚轮上下爬层级。
     /// UIA 不可用 / 目标无响应的窗口会自动降级到整窗，不报错也不卡。
     pub control_snap: bool,
+    /// 首屏快捷键提示（ADR 0057，issue #271，默认开）：没有选区时在屏幕左侧列出
+    /// 全屏 / 上次区域 / 退出，鼠标靠近时让位到另一个角。纯视觉偏好，关掉不影响任何按键。
+    pub key_hints: bool,
     /// 贴图 1px 蓝色边框（M2b，默认开）。
     pub pin_border: bool,
     /// 覆盖层界面缩放（CAP-5，默认自动）：4K@100% 这类高密度屏需要手动放大。
@@ -101,6 +104,7 @@ impl Default for Config {
             double_click_action: DoubleClickAction::Copy,
             window_snap: true,
             control_snap: true,
+            key_hints: true,
             pin_border: true,
             ui_scale: UiScale::Auto,
             swatch_colors: crate::editor::DEFAULT_COLORS,

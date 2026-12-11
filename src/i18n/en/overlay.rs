@@ -39,6 +39,13 @@ pub(in crate::i18n) fn overlay(k: crate::i18n::OverlayKey) -> &'static str {
         CancelHintEditing => "Press {key} again to discard annotations and leave edit mode",
         CancelHintCapture => "Press {key} again to discard annotations and exit",
 
+        HintFullscreen => "Fullscreen",
+        HintLastArea => "Last area",
+        HintWheelLevel => "Snap level",
+        HintWheelKey => "Wheel",
+        HintRecapture => "Recapture",
+        HintExit => "Exit",
+
         ToastSaved => "Saved {name} \u{b7} click to locate",
 
         TextCopied => "Copied {n} chars",

@@ -330,6 +330,20 @@ fn picker_format_defaults_and_roundtrip() {
     assert!(text.contains("picker_format = \"rgb\""), "{text}");
 }
 
+/// 首屏快捷键提示（ADR 0057 / issue #271）：旧配置回退开启，关闭能往返。
+#[test]
+fn key_hints_defaults_and_roundtrip() {
+    let old: Config = toml::from_str("[hotkey]\nscreenshot_key = 0x70\n").unwrap();
+    assert!(old.key_hints, "旧配置应默认开启首屏快捷键提示");
+
+    let cfg = Config {
+        key_hints: false,
+        ..Default::default()
+    };
+    let back: Config = toml::from_str(&toml::to_string_pretty(&cfg).unwrap()).unwrap();
+    assert!(!back.key_hints);
+}
+
 /// 徽标形态（EDT-20）：默认自动编号；旧配置（缺字段）回退编号；新值能往返。
 #[test]
 fn badge_mark_defaults_and_roundtrip() {

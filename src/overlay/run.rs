@@ -55,6 +55,8 @@ pub fn run(
     // 否则首帧先上一次全暗（`UpdateWindow`），紧接着吸附再把候选改成半亮，
     // 用户会看到「明亮 → 极暗 → 半亮」两步闪烁。
     overlay.prime_snap_at_cursor();
+    // 首屏快捷键提示（ADR 0057 / issue #271）：同样显示前先画进 `display`，避免首帧又多一次闪烁
+    overlay.prime_hints();
     // 控件级捕捉（ADR 0039）：worker 的 COM 初始化与预热查询放在显示前，
     // 与淡入动画重叠，不占用户第一次悬停的时间。
     if overlay.control_snap && !overlay.locked_selection {

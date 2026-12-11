@@ -80,10 +80,13 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARA
             // 屏幕吸色（issue #255 / ADR 0055）：移动态下采样准心处颜色并重绘浮层。
             // 只有采样点 / 颜色 / 浮层矩形变了才重绘（同一像素内移动直接跳过）。
             overlay.on_picker_move(x, y);
+            // 首屏快捷键提示：鼠标压上去就隐藏（ADR 0057，无动画）
+            overlay.track_hints(x, y);
             LRESULT(0)
         }
         // 定时器全靠 wparam 区分用途（ID 唯一性由 `tests::timer_ids_are_unique` 守门）：
         // 提示 2 / 二次确认 3 / 淡入 4 / 候选框过渡 5 / 快速保存提示 6 / 水印字号预览 7
+        // / 复制等待 8 / 空结果补查 9
         WM_TIMER => {
             match wparam.0 {
                 id if id == super::toolbar::tip::TIMER_ID => overlay.on_tip_timer(),

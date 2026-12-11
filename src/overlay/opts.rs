@@ -43,6 +43,8 @@ pub struct OverlayOpts {
     pub window_snap: bool,
     /// 控件级捕捉（CAP-6 二级 / ADR 0039）：在整窗吸附上再下钻到 UIA 子控件。
     pub control_snap: bool,
+    /// 首屏快捷键提示（ADR 0057，issue #271）：没有选区时在屏幕左侧列出全屏 / 上次区域 / 退出。
+    pub key_hints: bool,
     /// 色块颜色（EDT-7 / EDT-19）：2 个纯色，来自配置，缺省为红 / 橙黄。
     pub colors: [[u8; 4]; crate::editor::SOLID_COUNT],
     /// 上次选中的色块下标（含渐变色块，0..SWATCH_COUNT）：下次截图沿用。

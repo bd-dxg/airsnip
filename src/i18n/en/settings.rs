@@ -28,6 +28,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         GeneralDoubleClickPin => "Double-click selection: pin",
         GeneralWindowSnap => "Window snap",
         GeneralControlSnap => "Control-level snap",
+        GeneralKeyHints => "Shortcut hints",
         GeneralOpenLogFolder => "Long shot log (no passwords)",
         GeneralOpenLogFolderBtn => "Open log folder",
         LanguageFollowSystem => "Follow system",

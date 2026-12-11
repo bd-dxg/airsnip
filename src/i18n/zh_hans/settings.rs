@@ -27,6 +27,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         GeneralDoubleClickPin => "双击选区空白·贴到屏幕",
         GeneralWindowSnap => "窗口吸附",
         GeneralControlSnap => "控件级捕捉",
+        GeneralKeyHints => "首屏快捷键提示",
         GeneralOpenLogFolder => "长截图日志（不含密码，可删）",
         GeneralOpenLogFolderBtn => "打开日志文件夹",
         LanguageFollowSystem => "跟随系统",
