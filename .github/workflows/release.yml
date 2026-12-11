@@ -34,11 +34,15 @@ env:
   # SignPath 代码签名（ADR 0053）。前四个从 SignPath 后台抄：
   #   Organization 设置页 → Organization ID
   #   Project 设置 → Slug；Signing Policy 与 Artifact Configuration 各自的 Slug
-  # 现在只有自签名测试证书，正式证书导入后把 policy slug 改成 release-signing。
+  #
+  # **SIGNPATH_SIGNING_POLICY_SLUG 是签名总开关**：留空 = 完全跳过签名三步。
+  # 正式证书下来后把它改成 'release-signing' 即恢复，其余不用动。
+  # 为什不填 'test-signing'：自签名测试证书不被 Windows 信任，用户看到的提示与
+  # 未签名一模一样，却多一个「等人点批准否则 CI 卡 6 小时」的失败面（ADR 0058）。
   SIGNPATH_ORGANIZATION_ID: '66840dc6-39c6-4514-b602-0e3da0fd6719'
   SIGNPATH_PROJECT_SLUG: 'airsnip'
   SIGNPATH_ARTIFACT_CONFIGURATION_SLUG: 'airsnip'
-  SIGNPATH_SIGNING_POLICY_SLUG: 'test-signing'
+  SIGNPATH_SIGNING_POLICY_SLUG: ''
 
 jobs:
   check:
@@ -89,12 +93,16 @@ jobs:
       - name: 构建 release
         run: cargo build --release --locked
 
-      # ---- 代码签名（ADR 0053）----
+      # ---- 代码签名（ADR 0053 / ADR 0058）----
+      # 三步都带 `if: env.SIGNPATH_SIGNING_POLICY_SLUG != ''`：policy slug 为空时整个签名
+      # 环节跳过，下文直接拿未签名的 exe 去打包（自动更新靠 ed25519 清单验签，与
+      # Authenticode 无关，不受影响）。
       # 顺序不能动：签名必须早于打包与清单生成。zip 里装的 exe、latest.json 里算的
       # SHA-256 都得是签名后的字节，反过来（先算哈希后签名）会让自动更新在校验时失败。
 
       - name: 上传未签名 exe
         id: unsigned-artifact
+        if: env.SIGNPATH_SIGNING_POLICY_SLUG != ''
         uses: actions/upload-artifact@v7
         with:
           name: airsnip-unsigned
@@ -106,6 +114,7 @@ jobs:
           retention-days: 1
 
       - name: SignPath 签名
+        if: env.SIGNPATH_SIGNING_POLICY_SLUG != ''
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -120,13 +129,14 @@ jobs:
           output-artifact-directory: signed
 
       - name: 用签名后的 exe 替换构建产物
+        if: env.SIGNPATH_SIGNING_POLICY_SLUG != ''
         shell: pwsh
         run: |
           $signed = Get-ChildItem -Path signed -Filter 'airsnip.exe' -Recurse | Select-Object -First 1
           if (-not $signed) { throw "SignPath 输出目录里找不到 airsnip.exe" }
           Copy-Item $signed.FullName target/release/airsnip.exe -Force
-          # 守门：确认拿到的是签名过的文件。测试证书不受信任，所以 Status 不会是 Valid，
-          # 判据看证书本身在不在。
+          # 守门：确认拿到的是签名过的文件。正式证书未受信任时 Status 也不会是 Valid，
+          # 所以判据看证书本身在不在。
           $sig = Get-AuthenticodeSignature target/release/airsnip.exe
           if (-not $sig.SignerCertificate) { throw "exe 仍是未签名状态（SignPath 返回的是原文件？）" }
           Write-Host "签名者：$($sig.SignerCertificate.Subject)"
