@@ -65,6 +65,20 @@ keys!(
         /// 普通截图下的取消提示（`{key}`）。
         CancelHintCapture,
 
+        // ── 首屏快捷键提示（overlay.hints.* / issue #271 / ADR 0057）──
+        /// 全屏键的说明。
+        HintFullscreen,
+        /// 上次区域键的说明。
+        HintLastArea,
+        /// 滚轮切吸附层级的说明（ADR 0039）。
+        HintWheelLevel,
+        /// 滚轮那行的键名列（滚轮没有 VK，只能写名字）。
+        HintWheelKey,
+        /// 再次截图的说明（issue #118）。
+        HintRecapture,
+        /// 退出键的说明。
+        HintExit,
+
         // ── 覆盖层轻提示（overlay.toast.*）──
         /// 快速保存成功（`{name}`）。
         ToastSaved,

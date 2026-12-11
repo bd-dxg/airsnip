@@ -27,6 +27,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         GeneralDoubleClickPin => "空白をダブルクリック·ピン留め",
         GeneralWindowSnap => "ウィンドウ吸着",
         GeneralControlSnap => "コントロール単位の吸着",
+        GeneralKeyHints => "起動時のショートカット表示",
         GeneralOpenLogFolder => "長い撮影ログ（パスワードなし）",
         GeneralOpenLogFolderBtn => "ログフォルダーを開く",
         LanguageFollowSystem => "システムに従う",

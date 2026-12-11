@@ -39,6 +39,13 @@ pub(in crate::i18n) fn overlay(k: crate::i18n::OverlayKey) -> &'static str {
         CancelHintEditing => "再按一次 {key} 放弃标注并退出编辑",
         CancelHintCapture => "再按一次 {key} 放弃标注并退出截图",
 
+        HintFullscreen => "全屏",
+        HintLastArea => "上次区域",
+        HintWheelLevel => "切换吸附层级",
+        HintWheelKey => "滚轮",
+        HintRecapture => "再次截图",
+        HintExit => "退出",
+
         ToastSaved => "已保存 {name} · 点击定位文件",
 
         TextCopied => "已复制 {n} 字",

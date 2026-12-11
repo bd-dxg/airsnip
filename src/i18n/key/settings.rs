@@ -26,6 +26,8 @@ keys!(
         GeneralDoubleClickPin,
         GeneralWindowSnap,
         GeneralControlSnap,
+        /// 首屏快捷键提示开关（ADR 0057 / issue #271）。
+        GeneralKeyHints,
         GeneralOpenLogFolder,
         /// 通用页「打开日志文件夹」按钮文案（SYS-9）。
         GeneralOpenLogFolderBtn,

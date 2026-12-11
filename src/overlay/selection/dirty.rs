@@ -27,6 +27,8 @@ impl super::super::Overlay {
         {
             r = union_rect(Some(r), Some(t.rect)).unwrap_or(r);
         }
+        // 首屏快捷键提示（ADR 0057 / issue #271）同样是整块绘制，但它归在 `expand_for_chrome` 的
+        // `blocks` 里——同一件事写两处，以后改一处必漏另一处。
         r
     }
 
@@ -47,6 +49,8 @@ impl super::super::Overlay {
             // 取色浮层（issue #255 / ADR 0055）：与提示气泡同期整块绘制，
             // 相交就必须整块上屏，否则切过的那部分反复叠底、残影不自愈
             self.picker.rect,
+            // 首屏快捷键提示（ADR 0057 / issue #271）：同样整块绘制
+            self.hints.rect,
         ];
         let mut r = grow_for_blocks(r, blocks.into_iter().flatten(), CHROME_PAD);
         // 尺寸提示（HUD）同样整块绘制：位置由选区几何算出，故在这里现算

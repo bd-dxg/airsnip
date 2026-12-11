@@ -31,12 +31,13 @@ impl Overlay {
             visibility,
             confirm_cancel,
             pin_key,
-            // 再次截图键只用于 `run` 里注册热键（`recapture::register`），覆盖层自身不保存
-            recapture_key: _,
-            recapture_modifiers: _,
+            // 再次截图键（issue #118）：除了 `run` 里注册热键，首屏提示也要列它（ADR 0057）
+            recapture_key,
+            recapture_modifiers,
             double_click,
             window_snap,
             control_snap,
+            key_hints,
             colors,
             color_index: start_color_hint,
             save,
@@ -127,12 +128,16 @@ impl Overlay {
             window_snap,
             snap: super::snap::Snap::default(),
             control_snap,
+            key_hints,
+            hints: super::hints::Hints::default(),
             uia: super::uia::Uia::default(),
             fade_step: 0,
             tool_keys,
             longshot_key,
             fullscreen_key,
             last_area_key,
+            recapture_key,
+            recapture_modifiers,
             // 保存 / 快速保存（OUT-2 / ADR 0041）：键位、配置、在途与提示收在一个字段里
             quick: super::quicksave::QuickSave {
                 save_key,

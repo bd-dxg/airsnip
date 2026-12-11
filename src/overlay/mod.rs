@@ -21,6 +21,7 @@ mod delete;
 mod fade;
 mod font;
 pub(crate) mod geometry;
+mod hints;
 mod ime;
 mod init;
 mod interaction;
@@ -105,6 +106,10 @@ pub struct Overlay {
     snap: snap::Snap,
     /// 控件级捕捉（CAP-6 二级 / ADR 0039）：在整窗吸附上再下钻到 UIA 子控件。
     control_snap: bool,
+    /// 首屏快捷键提示（ADR 0057，issue #271）：没有选区时在屏幕左侧列出此刻能按的键。
+    key_hints: bool,
+    /// 提示的运行态：矩形 / 落脚角 / 让位过渡 / 上次鼠标位置。
+    hints: hints::Hints,
     /// 控件级捕捉的运行态（worker 线程 / 请求代次 / 熔断）。
     uia: uia::Uia,
     /// 淡入进度（帧数，`fade::STEPS` 即完成）：一次性定时器链的状态（`fade`）。
@@ -117,6 +122,9 @@ pub struct Overlay {
     fullscreen_key: u32,
     /// 上次区域键（ADR 0040，默认 R）：复用本次运行的上次框选区域，仅无选区时生效。
     last_area_key: u32,
+    /// 再次截图键与修饰键（issue #118）：首屏提示要列它（ADR 0057），键名读配置。
+    recapture_key: u32,
+    recapture_modifiers: u32,
     /// 保存 / 快速保存的运行时状态（OUT-2 / ADR 0041）：键位、配置、在途与轻提示。
     quick: quicksave::QuickSave,
     /// 复制到剪贴板的在途标记（OUT-1）：true 时覆盖层等 `WM_COPY_DONE` 再关。

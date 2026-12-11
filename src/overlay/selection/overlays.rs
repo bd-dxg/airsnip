@@ -32,5 +32,12 @@ impl Overlay {
         if self.picker.rect.is_some() {
             self.draw_picker(region);
         }
+        // 7e) 首屏快捷键提示（ADR 0057 / issue #271）：屏幕层，不进导出烘焙
+        if let Some(rect) = self.hints.rect
+            && intersect_rect(expand_rect(rect, 2), region).is_some()
+        {
+            let rows = self.hints_rows();
+            crate::overlay::hints::paint(&mut self.display, rect, &rows, self.ui);
+        }
     }
 }

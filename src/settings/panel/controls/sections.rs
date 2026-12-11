@@ -78,6 +78,14 @@ pub(super) fn section_rows(
                 &mut y,
                 items,
             );
+            // 首屏快捷键提示（ADR 0057，issue #271）：纯视觉偏好，关掉不影响任何按键
+            push(
+                RowId::KeyHints,
+                RowKind::Toggle,
+                K::GeneralKeyHints.text(),
+                &mut y,
+                items,
+            );
             // 长截图日志（SYS-9 / ADR 0046，issue #200）：日志**常开**，不设开关——
             // “先让用户去开个开关”只是把「不会设环境变量」换成「没开开关」，问题照旧。
             // 这里只给「把文件取出来」的入口；标签兼写隐私边界（不含密码 / 可删）。
@@ -277,6 +285,7 @@ mod tests {
             K::GeneralDoubleClickPin,
             K::GeneralWindowSnap,
             K::GeneralControlSnap,
+            K::GeneralKeyHints,
             K::GeneralOpenLogFolder,
             K::SaveNotify,
             K::SaveAlsoCopy,

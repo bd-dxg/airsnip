@@ -11,6 +11,9 @@ impl crate::overlay::Overlay {
         // issue #255 / ADR 0055：拖拽期间取色浮层也要收起来（与工具栏同一判据），
         // 否则拖手柄时色值框会跟着抖、还挡视线。
         self.sync_picker_visibility();
+        // ADR 0057：首屏快捷键提示同理——拖拽中让位、松手回来。按下 / 松手时选区矩形
+        // 往往与上一帧相同（`set_selection` 会 `same_rect` 早退），这条路径不能漏。
+        self.sync_hints();
         let Some(sel) = self.selection else {
             return;
         };
@@ -75,5 +78,7 @@ impl crate::overlay::Overlay {
         if let Some(d) = dirty {
             self.repaint(d);
         }
+        // 首屏快捷键提示（ADR 0057 / issue #271）：有选区就不该再占屏，取消选区则重新出现
+        self.sync_hints();
     }
 }

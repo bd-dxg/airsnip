@@ -29,6 +29,7 @@ $MIGRATED = @(
     'src\overlay\toolbar\tip.rs',
     'src\overlay\cancel_hint.rs',
     'src\overlay\toast.rs',
+    'src\overlay\hints\',
     'src\overlay\quicksave.rs',
     'src\overlay\textinput.rs',
     'src\overlay\textinput\',

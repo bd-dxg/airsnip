@@ -39,6 +39,13 @@ pub(in crate::i18n) fn overlay(k: crate::i18n::OverlayKey) -> &'static str {
         CancelHintEditing => "もう一度 {key} で注釈を破棄して編集を終了",
         CancelHintCapture => "もう一度 {key} で注釈を破棄して終了",
 
+        HintFullscreen => "全画面",
+        HintLastArea => "前回の範囲",
+        HintWheelLevel => "吸着階層",
+        HintWheelKey => "ホイール",
+        HintRecapture => "再撮影",
+        HintExit => "終了",
+
         ToastSaved => "{name} を保存しました · クリックで場所を開く",
 
         TextCopied => "{n} 文字をコピーしました",
