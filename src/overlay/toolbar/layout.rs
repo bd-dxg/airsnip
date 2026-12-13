@@ -214,7 +214,7 @@ pub fn layout_ex(
     // 第二行相对工具栏顶部的偏移：第一行不存在时不留行间距
     let dy2 = total_h - h2;
     let w = w1.max(w2);
-    // 落点（含「贴下方 / 翻上方」与工作区夹边）见 `place`（ADR 0056）；
+    // 落点（含「贴下方 / 翻上方」与工作区夹边）见 `place`（ADR 0059）；
     // `None` 退回整个虚拟桌面（贴图编辑与单测走这条）
     let bounds = limit.unwrap_or(SelRect {
         x: 0,

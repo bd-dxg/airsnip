@@ -11,7 +11,7 @@ use super::hit;
 
 /// 候选的尺寸提示矩形：与选区用同一套避让（`text_rect`），再夹回屏幕内。
 /// 最大化窗口的候选贴着屏幕底边，不夹的话提示会画到屏幕外，等于没画。
-/// `limit` 为候选所在显示器的工作区（ADR 0056）；`None` 退回整个虚拟屏。
+/// `limit` 为候选所在显示器的工作区（ADR 0059）；`None` 退回整个虚拟屏。
 pub(in crate::overlay) fn candidate_text_rect(
     rect: SelRect,
     vw: i32,

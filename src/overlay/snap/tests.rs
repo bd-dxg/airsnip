@@ -191,7 +191,7 @@ fn candidate_hint_stays_on_screen() {
     let r = candidate_text_rect(win, vw, vh, ui, None);
     assert_eq!(r, text_rect(win, vw, vh, 0, ui, None), "放得下时不应改动位置");
     assert!(r.y + r.h <= win.y, "上方放得下时提示应在窗口上方：{r:?}");
-    // 任务栏在底（ADR 0056）：提示不能落到 `rcWork` 下方那一截上
+    // 任务栏在底（ADR 0059）：提示不能落到 `rcWork` 下方那一截上
     let work = SelRect {
         x: 0,
         y: 0,

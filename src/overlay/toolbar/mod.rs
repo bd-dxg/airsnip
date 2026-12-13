@@ -978,7 +978,7 @@ mod tests {
                                     escapes.push((s, bar.rect, second));
                                 }
                                 let text = text_rect(s, 1920, 1080, bar.rect.h, ui, Some(work));
-                                // 尺寸提示与工具栏同一份边界（ADR 0056）：一块躲任务栏、一块压任务栏的
+                                // 尺寸提示与工具栏同一份边界（ADR 0059）：一块躲任务栏、一块压任务栏的
                                 // 观感是「宽 × 高 只剩一半」
                                 if text.x < work.x
                                     || text.x + text.w > work.x + work.w
