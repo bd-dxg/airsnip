@@ -1,4 +1,4 @@
-# 57. 弹窗定位：按光标所在显示器的工作区计算，不用主屏尺寸
+# 60. 弹窗定位：按光标所在显示器的工作区计算，不用主屏尺寸
 
 - 状态：已采纳
 - 影响范围：`src/app/mod.rs`（`work_area_at`）、`src/app/popmenu/mod.rs`（`popup_origin`）、

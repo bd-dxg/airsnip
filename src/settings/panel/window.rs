@@ -22,7 +22,7 @@ use super::{Panel, WINDOW_CLASS};
 /// 在工作区内水平 / 垂直居中。
 ///
 /// 多屏下不能拿 `GetSystemMetrics(SM_CXSCREEN/SM_CYSCREEN)` 算中心（那是**主屏**）：
-/// 副屏在主屏左侧时它的 x 区间是负数，居中结果会跨回主屏（ADR 0057）。
+/// 副屏在主屏左侧时它的 x 区间是负数，居中结果会跨回主屏（ADR 0060）。
 /// 抽成纯函数是为了能单测副屏负坐标区间——真实多屏环境 CI 不具备。
 pub(super) fn center_in(work: RECT, w: i32, h: i32) -> (i32, i32) {
     (
