@@ -2,7 +2,7 @@
 //! 一次 `draw_region` 的绘制流水线（PRD 6.3.2、CAP-3、EDT-4/7/16/23、ADR 0037/0039/0055）：
 //! 底图复位 → 标注对象 → 选中围框 → 文本输入框 → 选区装饰 → 工具栏 → 弹出面板 → 尺寸提示 → 悬浮层。
 
-use crate::overlay::geometry::{SelRect, expand_rect, intersect_rect, text_rect};
+use crate::overlay::geometry::{SelRect, expand_rect, intersect_rect};
 use crate::overlay::objedit;
 use crate::overlay::pick::draw_curve_handles;
 use crate::overlay::surface::{blit_region, draw_info_text, restore_region};
@@ -160,12 +160,13 @@ impl crate::overlay::Overlay {
             && !self.locked_selection
         {
             let bar_h = self.reserved_bar_h();
-            if intersect_rect(text_rect(sel, w, h, bar_h, self.ui), region).is_some() {
-                draw_info_text(&mut self.display, text_rect(sel, w, h, bar_h, self.ui), sel, self.ui);
+            let r = self.info_text_rect(sel, w, h, bar_h);
+            if intersect_rect(r, region).is_some() {
+                draw_info_text(&mut self.display, r, sel, self.ui);
             }
         } else if let Some(cand) = self.snap.candidate {
             // 候选没有工具栏，避让高度按 0 算；尺寸提示夹回屏内（贴底候选也不丢，ADR 0037）
-            let r = crate::overlay::snap::candidate_text_rect(cand, w, h, self.ui);
+            let r = crate::overlay::snap::candidate_text_rect(cand, w, h, self.ui, self.bar_limit(cand));
             if intersect_rect(r, region).is_some() {
                 draw_info_text(&mut self.display, r, cand, self.ui);
             }
