@@ -7,7 +7,7 @@
 mod draw;
 mod wnd;
 
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, SIZE, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     DEFAULT_GUI_FONT, DeleteDC, DeleteObject, GetDC, GetStockObject, GetTextExtentPoint32W, HBITMAP, HDC, ReleaseDC,
     SelectObject,
@@ -69,6 +69,16 @@ impl Drop for Ctx {
     }
 }
 
+/// 菜单左上角：默认贴在光标左上方，超出**所在显示器**工作区时夹回来。
+///
+/// 抽成纯函数是为了能测多屏：副屏的工作区可能是负数区间
+/// （主屏左侧那块 `left = -1920, right = 0`），用主屏尺寸 clamp 会把它拽回主屏。
+pub(super) fn popup_origin(pt: POINT, w: i32, h: i32, work: RECT) -> (i32, i32) {
+    let x = (pt.x - w + 8).clamp(work.left, (work.right - w).max(work.left));
+    let y = (pt.y - h + 8).clamp(work.top, (work.bottom - h).max(work.top));
+    (x, y)
+}
+
 /// 弹出菜单并阻塞，返回双击选择的菜单项 id（未选择返回 None）。
 pub fn popup(owner: HWND, items: Vec<Item>, palette: &'static crate::theme::Palette) -> Option<usize> {
     let scale = unsafe { GetDpiForWindow(owner) as f32 / 96.0 };
@@ -117,10 +127,9 @@ pub fn popup(owner: HWND, items: Vec<Item>, palette: &'static crate::theme::Pale
     unsafe {
         let _ = GetCursorPos(&mut pt);
     }
-    let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-    let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-    let x = (pt.x - w + 8).clamp(0, (sw - w).max(0));
-    let ypos = (pt.y - h + 8).clamp(0, (sh - h).max(0));
+    // 多屏：用光标所在显示器的工作区，而不是主屏尺寸（否则副屏菜单被夹回主屏）
+    let work = crate::app::work_area_at(pt.x, pt.y);
+    let (x, ypos) = popup_origin(pt, w, h, work);
 
     let hwnd = match wnd::create_window(owner, x, ypos, w, h) {
         Ok(h) => h,
@@ -202,5 +211,37 @@ impl Ctx {
         unsafe {
             let _ = PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
         }
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::*;
+
+    fn rect(l: i32, t: i32, r: i32, b: i32) -> RECT {
+        RECT {
+            left: l,
+            top: t,
+            right: r,
+            bottom: b,
+        }
+    }
+
+    /// 副屏（主屏左侧，坐标全为负）：菜单必须留在副屏，不能被夹回主屏。
+    #[test]
+    fn popup_stays_on_secondary_monitor() {
+        let work = rect(-1920, 0, 0, 1080);
+        let (x, y) = popup_origin(POINT { x: -60, y: 1040 }, 180, 200, work);
+        assert!(x >= -1920 && x + 180 <= 0, "菜单越出副屏：x={x}");
+        assert!(y >= 0 && y + 200 <= 1080, "菜单越出副屏：y={y}");
+    }
+
+    /// 主屏右下角：向上向左翻，且不超出工作区（任务栏留白）。
+    #[test]
+    fn popup_flips_inside_work_area() {
+        let work = rect(0, 0, 2560, 1400);
+        let (x, y) = popup_origin(POINT { x: 2550, y: 1390 }, 180, 200, work);
+        assert_eq!(x + 180, 2558.min(work.right), "应贴右侧");
+        assert!(y + 200 <= 1400, "应向上翻");
     }
 }
