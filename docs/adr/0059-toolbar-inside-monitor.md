@@ -1,6 +1,6 @@
 # 59. 工具栏与尺寸提示收进选区所在显示器
 
-- 状态：已采纳（v1.1.4）
+- 状态：已采纳（v1.2.0 之后）
 - 影响范围：`src/overlay/monitors.rs`（新增：显示器工作区查询）、
   `src/overlay/toolbar/{layout,place}.rs`（`layout_ex` 新增 `limit`，落点逻辑拆到 `place`）、
   `src/overlay/selection/{update,dirty,paint}.rs`（`bar_limit` / `info_text_rect`）、
@@ -52,7 +52,7 @@
 ### 3. 落点逻辑拆成 `place`
 
 `layout.rs` 加完这批注释后 301 行，破 300 硬限。落点计算（工作区夹边 + 贴合 / 翻转）
-抽成 `toolbar/place.rs` 的 `place()`，`layout.rs` 回到 259 行。
+抽成 `toolbar/place.rs` 的 `place()`，`layout.rs` 回到 266 行。
 
 ## 取舍
 
