@@ -54,6 +54,8 @@ impl App {
             control_snap: self.config.control_snap,
             // 首屏快捷键提示（ADR 0057，issue #271）：默认开
             key_hints: self.config.key_hints,
+            // 屏幕吸色（issue #255 / ADR 0055，issue #281 加开关）：默认开
+            color_picker: self.config.color_picker,
             // 色块颜色（EDT-7，issue #73 后续）：可逐个双击改写
             colors: self.config.swatch_colors,
             // 上次选中的色块（含渐变）：下次截图沿用（EDT-19）

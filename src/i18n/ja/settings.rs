@@ -28,6 +28,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         GeneralWindowSnap => "ウィンドウ吸着",
         GeneralControlSnap => "コントロール単位の吸着",
         GeneralKeyHints => "起動時のショートカット表示",
+        GeneralColorPicker => "画面の色取得と拡大鏡",
         GeneralOpenLogFolder => "長い撮影ログ（パスワードなし）",
         GeneralOpenLogFolderBtn => "ログフォルダーを開く",
         LanguageFollowSystem => "システムに従う",

@@ -344,6 +344,20 @@ fn key_hints_defaults_and_roundtrip() {
     assert!(!back.key_hints);
 }
 
+/// 屏幕吸色开关（issue #281）：默认开；旧配置缺字段时也回退开；关闭能往返。
+#[test]
+fn color_picker_defaults_and_roundtrip() {
+    let old: Config = toml::from_str("[hotkey]\nscreenshot_key = 0x70\n").unwrap();
+    assert!(old.color_picker, "旧配置应默认开启取色器（发版后才不显得像行为变了）");
+
+    let cfg = Config {
+        color_picker: false,
+        ..Default::default()
+    };
+    let back: Config = toml::from_str(&toml::to_string_pretty(&cfg).unwrap()).unwrap();
+    assert!(!back.color_picker);
+}
+
 /// 徽标形态（EDT-20）：默认自动编号；旧配置（缺字段）回退编号；新值能往返。
 #[test]
 fn badge_mark_defaults_and_roundtrip() {

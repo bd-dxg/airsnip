@@ -29,6 +29,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         GeneralWindowSnap => "Window snap",
         GeneralControlSnap => "Control-level snap",
         GeneralKeyHints => "Shortcut hints",
+        GeneralColorPicker => "Color picker & magnifier",
         GeneralOpenLogFolder => "Long shot log (no passwords)",
         GeneralOpenLogFolderBtn => "Open log folder",
         LanguageFollowSystem => "Follow system",

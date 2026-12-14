@@ -45,6 +45,8 @@ pub struct OverlayOpts {
     pub control_snap: bool,
     /// 首屏快捷键提示（ADR 0057，issue #271）：没有选区时在屏幕左侧列出全屏 / 上次区域 / 退出。
     pub key_hints: bool,
+    /// 屏幕吸色（issue #255 / ADR 0055，issue #281 加开关）：移动态光标旁显示取色浮层。
+    pub color_picker: bool,
     /// 色块颜色（EDT-7 / EDT-19）：2 个纯色，来自配置，缺省为红 / 橙黄。
     pub colors: [[u8; 4]; crate::editor::SOLID_COUNT],
     /// 上次选中的色块下标（含渐变色块，0..SWATCH_COUNT）：下次截图沿用。

@@ -35,6 +35,8 @@ pub(super) fn toggle_on(panel: &Panel, id: RowId) -> Option<bool> {
         // 首屏快捷键提示（ADR 0057）：纯视觉偏好，关掉不影响任何按键
         // 首屏快捷键提示（ADR 0057）：纯视觉偏好，关掉不影响任何按键
         RowId::KeyHints => panel.config.key_hints,
+        // 屏幕吸色（issue #281）：关掉后不画取色浮层，但快捷键与输出行为照旧
+        RowId::ColorPicker => panel.config.color_picker,
         // 快速保存的两个开关（OUT-2 / ADR 0041）
         RowId::SaveNotify => panel.config.quick_save.notify,
         RowId::SaveCopy => panel.config.quick_save.also_copy,
