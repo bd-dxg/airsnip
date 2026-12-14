@@ -28,6 +28,8 @@ keys!(
         GeneralControlSnap,
         /// 首屏快捷键提示开关（ADR 0057 / issue #271）。
         GeneralKeyHints,
+        /// 屏幕吸色开关（issue #281）。
+        GeneralColorPicker,
         GeneralOpenLogFolder,
         /// 通用页「打开日志文件夹」按钮文案（SYS-9）。
         GeneralOpenLogFolderBtn,

@@ -51,6 +51,9 @@ pub struct Config {
     /// 首屏快捷键提示（ADR 0057，issue #271，默认开）：没有选区时在屏幕左侧列出
     /// 全屏 / 上次区域 / 退出，鼠标靠近时让位到另一个角。纯视觉偏好，关掉不影响任何按键。
     pub key_hints: bool,
+    /// 屏幕吸色（issue #255 / ADR 0055，issue #281 加开关，默认开）：没有选区时在光标旁
+    /// 显示放大镜与色值。关掉后移动态不显示取色浮层，`C` / `Shift` / 方向键微调也一并失效。
+    pub color_picker: bool,
     /// 贴图 1px 蓝色边框（M2b，默认开）。
     pub pin_border: bool,
     /// 覆盖层界面缩放（CAP-5，默认自动）：4K@100% 这类高密度屏需要手动放大。
@@ -105,6 +108,7 @@ impl Default for Config {
             window_snap: true,
             control_snap: true,
             key_hints: true,
+            color_picker: true,
             pin_border: true,
             ui_scale: UiScale::Auto,
             swatch_colors: crate::editor::DEFAULT_COLORS,

@@ -90,7 +90,11 @@ impl super::Overlay {
     /// 拖拽期间不画：光标正在框选 / 拖手柄 / 平移选区，浮层会跟着抖且挡视线，
     /// 与 ADR 0054「框选拖拽时隐藏工具栏」同一口径。
     pub(super) fn picker_shown(&self) -> bool {
-        self.mode.tool().is_none() && self.drag.is_none() && self.text_edit.is_none() && !self.locked_selection
+        self.color_picker
+            && self.mode.tool().is_none()
+            && self.drag.is_none()
+            && self.text_edit.is_none()
+            && !self.locked_selection
     }
 
     /// 可见性可能变了（切工具 / 回到移动态 / 进拖拽 / 进文本输入）：

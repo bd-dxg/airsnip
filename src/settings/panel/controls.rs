@@ -163,6 +163,8 @@ pub enum RowId {
     ControlSnap,
     /// 首屏快捷键提示（ADR 0057，issue #271）：没有选区时在屏幕左侧列按键。
     KeyHints,
+    /// 屏幕吸色（issue #281）：移动态光标旁显示取色浮层；关掉后不显示（`C` / `Shift` / 方向键微调一并失效）。
+    ColorPicker,
     /// 打开日志文件夹（SYS-9 / ADR 0046）：长截图日志常开，用户只需把文件取出来；
     /// 按钮行为复用 `output::quick::open_folder`。
     OpenLogFolder,
@@ -514,6 +516,7 @@ mod tests {
                     RowId::WindowSnap,
                     RowId::ControlSnap,
                     RowId::KeyHints,
+                    RowId::ColorPicker,
                     RowId::OpenLogFolder,
                 ],
                 Section::Hotkeys => {

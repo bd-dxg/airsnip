@@ -27,6 +27,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         GeneralWindowSnap => "視窗吸附",
         GeneralControlSnap => "控制項捕捉",
         GeneralKeyHints => "首屏快捷鍵提示",
+        GeneralColorPicker => "螢幕取色與放大鏡",
         GeneralOpenLogFolder => "長截圖日誌（不含密碼，可刪）",
         GeneralOpenLogFolderBtn => "開啟日誌資料夾",
         LanguageFollowSystem => "跟隨系統",

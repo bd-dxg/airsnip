@@ -114,6 +114,8 @@ impl App {
             control_snap: self.config.control_snap,
             // 贴图编辑模式选区锁定，提示天然不出现（`hints_visible`），照配置传即可
             key_hints: self.config.key_hints,
+            // 贴图编辑模式选区锁定，取色浮层同样天然不出现（`picker_shown`），照配置传即可
+            color_picker: self.config.color_picker,
             colors: self.config.swatch_colors,
             color_index: self.config.color_index,
             line_style: self.config.line_style,
