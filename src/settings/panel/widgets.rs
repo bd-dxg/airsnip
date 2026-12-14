@@ -14,11 +14,13 @@ use super::Panel;
 use super::controls::{Row, RowId};
 use super::draw::draw_right_text;
 
-/// 开关：胶囊轨道 + 白色滑钮。状态按行类型取。
-pub(super) fn draw_toggle(pixmap: &mut Pixmap, panel: &Panel, row: &Row) {
-    let p = panel.palette;
-    let s = panel.scale;
-    let on = match row.id {
+/// 某个开关行当前是否为「开」。返回 `None` 表示该行不是开关。
+///
+/// **禁止在这里用 `_ => false` 兜底**：漏了映射的开关会永远画成「关」，
+/// 但点击仍在翻 `config` 并写盘——界面与配置分叉，用户看着像「点不开」。
+/// （`RowId::KeyHints` 就这么漏了，见 `every_toggle_row_has_a_state_mapping`。）
+pub(super) fn toggle_on(panel: &Panel, id: RowId) -> Option<bool> {
+    Some(match id {
         RowId::Autostart => panel.autostart_state.shows_enabled(),
         RowId::ConfirmCancel => panel.config.confirm_cancel,
         RowId::AutoCheckUpdate => panel.config.auto_check_update,
@@ -30,13 +32,23 @@ pub(super) fn draw_toggle(pixmap: &mut Pixmap, panel: &Panel, row: &Row) {
         RowId::WindowSnap => panel.config.window_snap,
         // 控件级捕捉（ADR 0039）：开 = 在整窗上再下钻到 UIA 子控件
         RowId::ControlSnap => panel.config.control_snap,
+        // 首屏快捷键提示（ADR 0057）：纯视觉偏好，关掉不影响任何按键
+        // 首屏快捷键提示（ADR 0057）：纯视觉偏好，关掉不影响任何按键
+        RowId::KeyHints => panel.config.key_hints,
         // 快速保存的两个开关（OUT-2 / ADR 0041）
         RowId::SaveNotify => panel.config.quick_save.notify,
         RowId::SaveCopy => panel.config.quick_save.also_copy,
         // 工具栏元素显隐（EDT-16）：纯视觉开关，默认全开
         RowId::Toolbar(slot) => panel.config.toolbar.visible(slot),
-        _ => false,
-    };
+        _ => return None,
+    })
+}
+
+/// 开关：胶囊轨道 + 白色滑钮。状态按行类型取。
+pub(super) fn draw_toggle(pixmap: &mut Pixmap, panel: &Panel, row: &Row) {
+    let on = toggle_on(panel, row.id).unwrap_or(false);
+    let p = panel.palette;
+    let s = panel.scale;
     let c = &row.control;
     let tw = (super::controls::TOGGLE_W as f32 * s) as i32;
     let th = (18.0 * s) as i32;
@@ -115,4 +127,31 @@ pub(super) fn draw_readonly(pixmap: &mut Pixmap, panel: &Panel, row: &Row) {
         _ => "",
     };
     draw_right_text(pixmap, panel, row, text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::panel::controls::{Item, RowKind, Section};
+
+    /// 守门：每页每个 `RowKind::Toggle` 行都必须有状态映射。
+    /// 兜底成 `false` 会让开关永远画成「关」，但点击仍会翻配置——
+    /// 用户看到的是「默认关却还在提示、开关点不开」。
+    #[test]
+    fn every_toggle_row_has_a_state_mapping() {
+        for sec in Section::ALL {
+            let panel = Panel::for_test(sec, crate::theme::Theme::Dark);
+            let layout = panel.layout();
+            for item in &layout.items {
+                let Item::Row(r) = item else { continue };
+                if r.kind == RowKind::Toggle {
+                    assert!(
+                        toggle_on(&panel, r.id).is_some(),
+                        "{sec:?} 页的 {:?} 是开关行却没有状态映射（会永远画成关）",
+                        r.id
+                    );
+                }
+            }
+        }
+    }
 }
