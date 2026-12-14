@@ -56,6 +56,13 @@ issue 把方案分成两级：一级整窗矩形吸附（成本低），二级�
    > 只判 TRANSPARENT 这一位：**不**加「全屏 + TOOLWINDOW 一律排除」（会误伤真想框全屏的用户），
    > 也不用类名黑名单（记不完）。本机 Z 序枚举验证：带这一位且可见的只有 `winc` / `clash-verge`
    > 的 16×16 事件目标窗口（本来就不该被吸附），任务栏与普通窗口都不带。
+   > 同形态的第二个实例（从 2026-12 的实机复现）：Electron 系录屏软件 Recordly 的
+   > `Chrome_WidgetWin_1` 也是可见 + 整屏 + `WS_EX_TRANSPARENT`（`exstyle 0x00280028`
+   > = TOPMOST | LAYERED | TRANSPARENT | NOREDIRECTIONBITMAP），Z 序在浏览器与所有普通窗口之前。
+   > 开着的它会让**窗口吸附与控件级捕捉一起失效**：`window_at()` 命中它之后，控件级查询就发给
+   > 一个没有 UIA 树的自绘合成层（`levels_at` 返回 0 层），于是整屏高亮、下钻也停在原地。
+   > 加上本修订后，同样位置重新落到光标下的真实窗口（实测：Z 序枚举到 Recordly 时命中它，
+   > 排除 TRANSPARENT 后落到 `Window Class` / `winc`）。
 6. **查询时机：每次 `WM_MOUSEMOVE` 先比 hwnd，变了才查 DWM 边界与重绘**。`GetTopWindow` 枚举是微秒级，
    DWM 查询与脏区重绘只在真换窗口时各发生一次。不做时间节流（issue 的 30ms 建议会带来「移过去要等一下才亮」
    的迟滞），也不引入定时器——待机 CPU 0% 的红线禁轮询。
