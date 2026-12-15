@@ -56,7 +56,9 @@ fn fetch_manifest(url: &str) -> Result<Manifest, String> {
 }
 
 /// 后台检查并在结束后写回全局状态；发现新版本时回调 `on_found`（用于弹托盘提示）。
-pub fn check_in_background(skipped: Option<String>) {
+/// `silent` 为真时（ADR 0061 / issue #282）：不弹气泡，直接在后台线程下载并暂存，
+/// 等退出或下次启动时替换；失败静默记版本退避。
+pub fn check_in_background(skipped: Option<String>, silent: bool) {
     if state::is_busy() {
         return;
     }
@@ -66,10 +68,20 @@ pub fn check_in_background(skipped: Option<String>) {
             Ok(Checked::UpToDate) => Phase::UpToDate,
             Ok(Checked::Available(u)) => {
                 let version = u.manifest.version.clone();
+                let for_stage = u.clone();
                 super::set_pending(u);
-                // 静默检查也要让用户知道有新版本（不弹模态框，走托盘气泡）
-                super::notify::wake_main_on_update();
-                Phase::Available { version }
+                if silent {
+                    // 静默模式：不弹托盘气泡，直接下载（`stage` 自己推进状态阶段），
+                    // 成功后暂存；失败静默记版本退避（ADR 0061）
+                    match super::silent::stage(&for_stage) {
+                        Ok(()) => Phase::Available { version },
+                        Err(_) => Phase::Failed("静默更新失败".into()),
+                    }
+                } else {
+                    // 静默检查也要让用户知道有新版本（不弹模态框，走托盘气泡）
+                    super::notify::wake_main_on_update();
+                    Phase::Available { version }
+                }
             }
             Err(e) => Phase::Failed(e),
         };

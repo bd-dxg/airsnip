@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::i18n::LangPref;
 
+pub use types::UpdateMode;
+
 pub use hotkey::{HotkeyConfig, ToolKeys, UNBOUND};
 pub use quick_save::{ExistingFile, QuickSaveConfig, SaveFormat};
 pub use swatch::{de_swatches, default_swatches};
@@ -89,8 +91,15 @@ pub struct Config {
     pub last_save_dir: Option<String>,
     /// 长截图拼接高度上限（像素，LNG-7，默认 30000）。
     pub longshot_max_height: u32,
-    /// 启动后自动检查更新（SYS-7，默认开）。关闭后只能从关于页手动检查。
+    /// 旧字段（0.14 及以前）：启动时自动检查更新开关。
+    /// 只为迁移服务（`UpdateMode::from_legacy`），写盘时不再输出。
+    #[serde(default, skip_serializing)]
     pub auto_check_update: bool,
+    /// 更新模式（SYS-7 / ADR 0061）：关闭 / 仅检查并提示（默认）/ 后台静默更新。
+    /// 手写容错反序列化：旧配置的 `auto_check_update = bool` 与未知值都不能让
+    /// 整份配置解析失败（否则 `Config::load` 会把用户其它设置一起重置）。
+    #[serde(default, deserialize_with = "types::de_update_mode")]
+    pub update_mode: UpdateMode,
     /// 用户选择「跳过此版本」的版本号（SYS-7）。
     pub skipped_version: Option<String>,
 }
@@ -124,6 +133,7 @@ impl Default for Config {
             last_save_dir: None,
             longshot_max_height: 30000,
             auto_check_update: true,
+            update_mode: UpdateMode::Silent,
             skipped_version: None,
         }
     }

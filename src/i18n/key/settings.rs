@@ -169,6 +169,10 @@ keys!(
         AboutLicenses,
         AboutCheckUpdate,
         AboutAutoCheck,
+        /// 更新模式下拉选项（ADR 0061 / issue #282）。
+        UpdateModeOff,
+        UpdateModeNotify,
+        UpdateModeSilent,
         AboutReward,
         AboutRewardLine1,
         AboutRewardLine2,

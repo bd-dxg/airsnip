@@ -23,7 +23,6 @@ pub(super) fn toggle_on(panel: &Panel, id: RowId) -> Option<bool> {
     Some(match id {
         RowId::Autostart => panel.autostart_state.shows_enabled(),
         RowId::ConfirmCancel => panel.config.confirm_cancel,
-        RowId::AutoCheckUpdate => panel.config.auto_check_update,
         // 贴图位置（M2b）：开 = 屏幕中间，关 = 截图原位置
         RowId::PinPosCenter => panel.config.pin_position == crate::settings::PinPosition::Center,
         // 双击选区空白（ADR 0036）：开 = 贴图，关 = 复制

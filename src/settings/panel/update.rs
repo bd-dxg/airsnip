@@ -37,6 +37,10 @@ impl Panel {
             return;
         }
         let skipped = self.config.skipped_version.clone();
-        update::check::check_in_background(skipped);
+        // 用户主动点检查 / 重试：清掉静默失败退避，让这一次真的去试（ADR 0061）
+        update::silent::clear_failed();
+        // 手动检查也遵循当前更新模式（ADR 0061）：静默模式下同样不弹气泡、后台暂存
+        let silent = self.config.update_mode.is_silent();
+        update::check::check_in_background(skipped, silent);
     }
 }

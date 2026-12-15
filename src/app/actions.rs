@@ -154,8 +154,10 @@ impl App {
     }
 
     /// 启动后静默检查更新（SYS-7）：失败不打扰用户（国内网络下加速站挂掉是常态）。
+    /// 更新模式（ADR 0061）：`notify` 仅提示，`silent` 后台下载并暂存（退出时替换）。
     pub fn check_update_silently(&mut self) {
         let skipped = self.config.skipped_version.clone();
-        crate::update::check::check_in_background(skipped);
+        let silent = self.config.update_mode.is_silent();
+        crate::update::check::check_in_background(skipped, silent);
     }
 }

@@ -126,6 +126,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
             }
         }
+        WM_QUERYENDSESSION => {
+            // 系统关机 / 注销：标记后交给默认处理（不在此启动替换脚本，否则会被强行终止）
+            crate::update::silent::mark_shutdown();
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
         WM_DESTROY => {
             unsafe { PostQuitMessage(0) };
             LRESULT(0)

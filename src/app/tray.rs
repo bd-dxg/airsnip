@@ -182,9 +182,22 @@ impl App {
             // 热键被清空时的贴图退路（PIN-2）
             IDM_PIN => crate::pin::from_clipboard(self.hinstance, self.config.pin_position, self.config.pin_border),
             IDM_SETTINGS => self.open_settings(),
-            IDM_EXIT => unsafe {
-                let _ = PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
-            },
+            IDM_EXIT => {
+                // 用户主动退出：若静默更新已暂存且校验通过，先启动替换脚本再关闭窗口
+                // （脚本等本进程消失后拷包并重启，ADR 0061 / issue #282）。
+                // 交互中（覆盖层在跑 / 设置面板开着 / 贴图编辑）不启动替换，保留暂存标记下次再装。
+                let blocked = crate::update::silent::interactive_blocked(
+                    super::OVERLAY_RUNNING.load(std::sync::atomic::Ordering::Acquire),
+                    self.settings_open,
+                    self.pin_edit_target.is_some(),
+                );
+                if self.config.update_mode.is_silent() && !blocked {
+                    let _ = crate::update::silent::launch_if_ready();
+                }
+                unsafe {
+                    let _ = PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+            }
             _ => {}
         }
     }
