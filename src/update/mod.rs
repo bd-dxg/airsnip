@@ -14,12 +14,14 @@ pub mod http;
 pub mod install;
 pub mod manifest;
 pub mod notify;
+pub mod silent;
 pub mod state;
 pub mod version;
 
 use std::sync::{Mutex, OnceLock};
 
 /// 已通过验签的待安装更新。
+#[derive(Clone)]
 pub struct Update {
     /// 清单本体（下载时用其中的 url / sha256）。
     pub manifest: manifest::Manifest,
@@ -50,6 +52,29 @@ pub fn take_pending() -> Option<Update> {
 pub fn download_and_install(u: &Update) -> Result<(), String> {
     if state::is_busy() {
         return Err("已有更新任务在进行中".into());
+    }
+    // 若静默模式已下载并校验过同一版本（ADR 0061）：直接用暂存包，不再重复下载
+    let version = format!("{}.{}.{}", u.version.major, u.version.minor, u.version.patch);
+    if let Some((staged, exe)) = silent::verify_staged()
+        && staged.version == version
+    {
+        state::set(state::Phase::Installing {
+            version: version.clone(),
+        });
+        let target = match install::current_exe() {
+            Ok(t) => t,
+            Err(e) => {
+                state::set(state::Phase::Failed(e.clone()));
+                return Err(e);
+            }
+        };
+        if let Err(e) = install::spawn_replacer(&exe, &target) {
+            state::set(state::Phase::Failed(e.clone()));
+            return Err(e);
+        }
+        silent::clear_staged();
+        silent::clear_failed();
+        return Ok(());
     }
     let version = format!("{}.{}.{}", u.version.major, u.version.minor, u.version.patch);
     state::set(state::Phase::Downloading {

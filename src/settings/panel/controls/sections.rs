@@ -135,9 +135,11 @@ pub(super) fn section_rows(
                 &mut y,
                 items,
             );
+            // 更新模式（SYS-7 / ADR 0061，issue #282）：三档下拉——关闭 / 仅检查并提示 / 后台静默更新。
+            // 行高不变（仍是 ROW_H），关于页本来就没竖向余量。
             push(
                 RowId::AutoCheckUpdate,
-                RowKind::Toggle,
+                RowKind::Select,
                 K::AboutAutoCheck.text(),
                 &mut y,
                 items,

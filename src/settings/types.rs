@@ -135,6 +135,82 @@ impl UiScale {
     }
 }
 
+/// 更新模式（SYS-7 / ADR 0061，设置面板「关于」页下拉）：
+/// 关闭（不自动检查）/ 仅检查并提示（默认）/ 后台静默更新。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub enum UpdateMode {
+    #[default]
+    #[serde(rename = "silent")]
+    Silent,
+    /// 启动后检查，发现新版本弹托盘气泡提示（引入静默更新前的行为；旧配置迁移到这里）。
+    #[serde(rename = "notify")]
+    Notify,
+    /// 不自动检查，只能从关于页手动检查。
+    #[serde(rename = "off")]
+    Off,
+}
+
+impl UpdateMode {
+    /// 下拉选项顺序：关闭 / 仅提示 / 静默更新。
+    pub const ALL: [UpdateMode; 3] = [UpdateMode::Off, UpdateMode::Notify, UpdateMode::Silent];
+
+    /// 面板下拉里的显示文案。
+    pub fn title(self) -> &'static str {
+        use crate::i18n::SettingsKey as K;
+        match self {
+            UpdateMode::Off => K::UpdateModeOff.text(),
+            UpdateMode::Notify => K::UpdateModeNotify.text(),
+            UpdateMode::Silent => K::UpdateModeSilent.text(),
+        }
+    }
+
+    /// 配置里落盘的稳定字符串。
+    pub fn key(self) -> &'static str {
+        match self {
+            UpdateMode::Off => "off",
+            UpdateMode::Notify => "notify",
+            UpdateMode::Silent => "silent",
+        }
+    }
+
+    /// 旧配置的 `auto_check_update = bool` → 三档（true → Notify，false → Off）。
+    pub fn from_legacy(auto_check: bool) -> Self {
+        if auto_check {
+            UpdateMode::Notify
+        } else {
+            UpdateMode::Off
+        }
+    }
+
+    /// 容错解析：未知值回落到默认 `Silent`。
+    pub fn from_config(raw: &str) -> Self {
+        match raw {
+            "off" => UpdateMode::Off,
+            "notify" => UpdateMode::Notify,
+            _ => UpdateMode::Silent,
+        }
+    }
+
+    /// 是否在启动后自动检查（Off 除外）。
+    pub fn checks(self) -> bool {
+        !matches!(self, UpdateMode::Off)
+    }
+
+    /// 是否后台静默下载并安装。
+    pub fn is_silent(self) -> bool {
+        matches!(self, UpdateMode::Silent)
+    }
+}
+
+/// `update_mode` 的容错反序列化：配置里缺字段或值非法都回落到默认 `Silent`，不抛错。
+pub(super) fn de_update_mode<'de, D>(d: D) -> Result<UpdateMode, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(d)?;
+    Ok(raw.as_deref().map(UpdateMode::from_config).unwrap_or_default())
+}
+
 /// 保存相关运行时偏好（OUT-2）：文件名模板 + 上次格式 + 上次目录。
 /// 截图开始时从配置快照后传入覆盖层线程（`HWND` 不可跨线程，值可以）。
 #[derive(Debug, Clone, Default)]

@@ -23,6 +23,8 @@ pub(super) fn select_options(id: RowId) -> Vec<&'static str> {
         RowId::QuickOnExist => ExistingFile::ALL.iter().map(|e| e.title()).collect(),
         // 界面语言（I18N-1 / ADR 0047）：「跟随系统」随界面语言翻译，语言自称不翻译
         RowId::Lang => LangPref::ALL.iter().map(|p| lang_label(*p)).collect(),
+        // 更新模式（SYS-7 / ADR 0061，issue #282）：三档下拉
+        RowId::AutoCheckUpdate => crate::settings::UpdateMode::ALL.iter().map(|m| m.title()).collect(),
         _ => Vec::new(),
     }
 }
@@ -50,6 +52,15 @@ pub(super) fn select_index(panel: &Panel, id: RowId) -> usize {
             .iter()
             .position(|p| *p == panel.config.language)
             .unwrap_or(0),
+        RowId::AutoCheckUpdate => crate::settings::UpdateMode::ALL
+            .iter()
+            .position(|m| *m == panel.config.update_mode)
+            .unwrap_or_else(|| {
+                crate::settings::UpdateMode::ALL
+                    .iter()
+                    .position(|m| *m == crate::settings::UpdateMode::default())
+                    .unwrap_or(0)
+            }),
         _ => 0,
     }
 }
@@ -79,6 +90,10 @@ pub(super) fn apply_option(panel: &mut Panel, id: RowId, index: usize) {
                 i18n::set_current(p.resolve());
                 super::super::window::retitle(panel);
             }
+            None => return,
+        },
+        RowId::AutoCheckUpdate => match crate::settings::UpdateMode::ALL.get(index) {
+            Some(m) => panel.config.update_mode = *m,
             None => return,
         },
         _ => return,
@@ -334,6 +349,41 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// 更新模式下拉（SYS-7 / ADR 0061，issue #282）：三档选项与写回、当前值显示。
+    /// 选项文案走 `UpdateMode::title()`（随当前界面语言变），不写死中文。
+    #[test]
+    fn update_mode_dropdown_roundtrip() {
+        let mut p = panel();
+        use crate::settings::UpdateMode;
+        assert_eq!(
+            select_options(RowId::AutoCheckUpdate),
+            vec![
+                UpdateMode::Off.title(),
+                UpdateMode::Notify.title(),
+                UpdateMode::Silent.title()
+            ]
+        );
+        // 默认值 = 后台静默更新（用户指定）
+        assert_eq!(
+            select_value(&p, RowId::AutoCheckUpdate),
+            UpdateMode::Silent.title(),
+            "默认 = 后台静默更新"
+        );
+        for (i, m) in UpdateMode::ALL.iter().enumerate() {
+            apply_option(&mut p, RowId::AutoCheckUpdate, i);
+            assert_eq!(p.config.update_mode, *m);
+            assert_eq!(select_index(&p, RowId::AutoCheckUpdate), i);
+            assert_eq!(select_value(&p, RowId::AutoCheckUpdate), m.title());
+            assert!(p.config_dirty);
+        }
+        // 越界下标不改值
+        p.config_dirty = false;
+        let before = p.config.update_mode;
+        apply_option(&mut p, RowId::AutoCheckUpdate, 99);
+        assert_eq!(p.config.update_mode, before);
+        assert!(!p.config_dirty, "无效下标不应标改动");
     }
 
     /// 索引 ↔ 枚举互相对得上（按下标写回时不会串到另一项）。

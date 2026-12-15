@@ -294,3 +294,29 @@ fn general_page_paints_language_select() {
         );
     }
 }
+
+/// 关于页的「启动时自动检查」行（SYS-7 / ADR 0061，issue #282）改成三档下拉后
+/// 必须真的画出下拉胶囊（同为 `RowKind::Select`，容易像语言行那样漏接 `savepage::draw`）。
+#[test]
+fn about_page_paints_update_mode_select() {
+    use crate::settings::panel::controls::RowId;
+    for theme in [crate::theme::Theme::Light, crate::theme::Theme::Dark] {
+        let panel = panel_for_test(Section::About, theme, KeyGroup::Capture);
+        let (pm, layout) = paint(&panel);
+        let bg = panel.palette.bg;
+        let row = layout
+            .items
+            .iter()
+            .find_map(|it| match it {
+                Item::Row(r) if r.id == RowId::AutoCheckUpdate => Some(r),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{theme:?} 关于页应有更新模式行"));
+        assert_eq!(row.kind, RowKind::Select, "更新模式行应走下拉");
+        assert!(
+            ink_of(&pm, row.control, bg) > 30,
+            "{theme:?} 更新模式行右侧空白：控件区没画出下拉（{:?}）",
+            row.control
+        );
+    }
+}

@@ -26,6 +26,51 @@ fn missing_language_defaults_to_auto() {
     assert_eq!(cfg.language, LangPref::Auto);
 }
 
+/// 更新模式（SYS-7 / ADR 0061，issue #282）：默认后台静默更新（用户确认）；旧 `auto_check_update`
+/// 由 `Config::load` 折算为三档（老用户不静默）；新字段反序列化容错（未知值回落默认），写盘不再输出旧字段。
+#[test]
+fn update_mode_defaults_and_legacy_migration() {
+    // 默认：后台静默更新
+    assert_eq!(Config::default().update_mode, UpdateMode::Silent);
+    // 新字段往返
+    for m in UpdateMode::ALL {
+        let cfg = Config {
+            update_mode: m,
+            ..Default::default()
+        };
+        let text = toml::to_string_pretty(&cfg).unwrap();
+        assert!(!text.contains("auto_check_update"), "旧字段不应再写盘：{text}");
+        let back: Config = toml::from_str(&text).unwrap();
+        assert_eq!(back.update_mode, m, "往返失真：{m:?}");
+        assert_eq!(UpdateMode::from_config(m.key()), m);
+    }
+    // 容错：未知值不报错，回落默认（Silent）
+    let cfg: Config = toml::from_str("update_mode = \"future-mode\"").unwrap();
+    assert_eq!(cfg.update_mode, UpdateMode::Silent);
+    // 旧 bool → 三档
+    assert_eq!(UpdateMode::from_legacy(true), UpdateMode::Notify);
+    assert_eq!(UpdateMode::from_legacy(false), UpdateMode::Off);
+    // 经 `parse_with_migrations`（即 `Config::load` 的纯逻辑部分）：旧配置折算三档
+    let legacy_on = Config::parse_with_migrations("auto_check_update = true\nlongshot_max_height = 12345\n");
+    assert_eq!(legacy_on.update_mode, UpdateMode::Notify);
+    assert_eq!(legacy_on.longshot_max_height, 12345, "其它设置不受迁移影响");
+    let legacy_off = Config::parse_with_migrations("auto_check_update = false\n");
+    assert_eq!(legacy_off.update_mode, UpdateMode::Off);
+    // 已有新字段时旧字段不得覆盖它
+    let both = Config::parse_with_migrations("auto_check_update = false\nupdate_mode = \"silent\"\n");
+    assert_eq!(both.update_mode, UpdateMode::Silent);
+    // 空 / 损坏文本回落默认
+    assert_eq!(Config::parse_with_migrations("").update_mode, UpdateMode::Silent);
+    assert_eq!(
+        Config::parse_with_migrations("not = [valid").update_mode,
+        UpdateMode::Silent
+    );
+    // 模式语义
+    assert!(!UpdateMode::Off.checks());
+    assert!(UpdateMode::Notify.checks() && !UpdateMode::Notify.is_silent());
+    assert!(UpdateMode::Silent.checks() && UpdateMode::Silent.is_silent());
+}
+
 /// 旧配置（共享 modifiers）能正确迁移到各键独立修饰键。
 #[test]
 fn legacy_shared_modifiers_migrate() {

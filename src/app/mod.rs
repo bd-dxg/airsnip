@@ -114,6 +114,12 @@ pub fn run() -> i32 {
     }
 
     let config = Config::load();
+    // 上次静默更新已下载并通过校验的暂存包（ADR 0061 / issue #282）：
+    // 启动时兑底安装——用户若从不主动退出（开机自启常驻），这是唯一能装上的时机。
+    // 先于建窗 / 托盘 / 热键：启动替换后本进程直接退出，由脚本等本进程结束后替换并重启。
+    if config.update_mode.is_silent() && crate::update::silent::launch_if_ready() {
+        return 0;
+    }
     // 界面语言（I18N-1 / ADR 0047）：在托盘 / 热键 / 面板之前定下来，
     // 后面所有线程读同一份全局值（进程内不再变，除非用户在面板里改）。
     crate::i18n::set_current(config.language.resolve());
@@ -150,7 +156,7 @@ pub fn run() -> i32 {
     // 贴图内边框快捷键（M2b，非全局热键：仅贴图窗口聚焦时生效）
     crate::pin::set_border_key(app.config.hotkey.border_key, app.config.hotkey.border_modifiers);
     // 启动后延迟检查更新（SYS-7）：一次性定时器，不引入常驻轮询（其他性能红线不变）
-    if app.config.auto_check_update {
+    if app.config.update_mode.checks() {
         unsafe {
             SetTimer(Some(hwnd), TIMER_UPDATE_CHECK, UPDATE_CHECK_DELAY_MS, None);
         }

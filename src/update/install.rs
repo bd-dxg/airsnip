@@ -19,12 +19,19 @@ use super::manifest::encode_hex;
 use super::state::{self, Phase};
 use super::version::Version;
 
-/// 下载安装包到临时文件并校验 SHA-256；成功后返回临时文件路径。
+/// 下载安装包到临时目录并校验 SHA-256；成功后返回文件路径。
 ///
 /// `version` 只用于进度展示与状态写回。
 pub fn download(version: &Version, url: &str, expect_sha256: &str) -> Result<PathBuf, String> {
+    download_into(&std::env::temp_dir(), version, url, expect_sha256)
+}
+
+/// 下载安装包到指定目录（不存在时自动创建）并校验 SHA-256。
+/// 静默更新把包放到 `%APPDATA%\airsnip\update\`（ADR 0061），不再用会被清理的临时目录。
+pub fn download_into(dir: &Path, version: &Version, url: &str, expect_sha256: &str) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("创建更新目录失败：{e}"))?;
     let expect = expect_sha256.trim().to_ascii_lowercase();
-    let path = std::env::temp_dir().join(format!(
+    let path = dir.join(format!(
         "airsnip-update-{}.{}.{}.exe",
         version.major, version.minor, version.patch
     ));

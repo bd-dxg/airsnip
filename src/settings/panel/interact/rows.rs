@@ -121,12 +121,7 @@ impl Panel {
                 self.end_capture();
                 self.start_update();
             }
-            // 启动时自动检查开关（SYS-7）
-            RowId::AutoCheckUpdate => {
-                self.end_capture();
-                self.config.auto_check_update = !self.config.auto_check_update;
-                self.config_dirty = true;
-            }
+            // 更新模式已改为三档下拉，由 `savepage::on_click` 处理；本分支不会走到。
             // 工具栏元素显隐（EDT-16）：纯视觉偏好，只影响绘制，不动快捷键与输出
             RowId::Toolbar(slot) => {
                 self.end_capture();
