@@ -33,9 +33,10 @@ use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAtt
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::UI::Accessibility::{
-    AutomationElementMode_Full, AutomationElementMode_None, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest,
-    IUIAutomationElement, IUIAutomationTreeWalker, UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId,
-    UIA_ControlTypePropertyId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_ProcessIdPropertyId,
+    AutomationElementMode_Full, AutomationElementMode_None, CUIAutomation8, IUIAutomation, IUIAutomation2,
+    IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationTreeWalker, UIA_BoundingRectanglePropertyId,
+    UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
+    UIA_ProcessIdPropertyId,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
@@ -288,10 +289,17 @@ impl Runtime {
         unsafe {
             // UIA 客户端用 MTA：调用可能落到后台线程时不需要跨 apartment 编组
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            let uia: IUIAutomation = match CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) {
-                Ok(u) => u,
+            // 与生产代码（`overlay::uia::worker::init_uia`）一致：CUIAutomation8 + 200ms 超时，
+            // 否则探针量到的是默认 10 秒超时，看不出真实表现
+            let uia: IUIAutomation = match CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) {
+                Ok(u) => {
+                    let uia2: IUIAutomation2 = u;
+                    let _ = uia2.SetConnectionTimeout(200);
+                    let _ = uia2.SetTransactionTimeout(200);
+                    uia2.into()
+                }
                 Err(e) => {
-                    rt.error = Some(format!("CoCreateInstance(CUIAutomation)：{}", e.message()));
+                    rt.error = Some(format!("CoCreateInstance(CUIAutomation8)：{}", e.message()));
                     return rt;
                 }
             };
