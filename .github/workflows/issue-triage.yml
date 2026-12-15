@@ -29,8 +29,11 @@ permissions:
 jobs:
   issue-type:
     runs-on: ubuntu-latest
+    outputs:
+      type_name: ${{ steps.classify.outputs.type_name }}
     steps:
       - name: 按标题 emoji / 正文措辞设置 type
+        id: classify
         env:
           GH_TOKEN: ${{ secrets.PROJECT_TOKEN || secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -44,25 +47,34 @@ jobs:
           current=$(gh api "repos/$REPO/issues/$NUM" --jq '.type.name // ""')
           if [ -n "$current" ]; then
             echo "已是「$current」，不改"
+            echo "type_name=$current" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           type_name=""
+          title_lc=$(printf '%s' "$TITLE" | tr '[:upper:]' '[:lower:]')
           case "$TITLE" in
-            🐛*|🐞*|🚑*) type_name="缺陷" ;;
-            ✨*|💡*|🎉*|🙏*) type_name="功能建议" ;;
+            🐛*|🐞*|🚑*|缺陷*) type_name="缺陷" ;;
+            ✨*|💡*|🎉*|🙏*|功能建议*) type_name="功能建议" ;;
           esac
+          if [ -z "$type_name" ]; then
+            case "$title_lc" in
+              \[bug*) type_name="缺陷" ;;
+              \[feature*) type_name="功能建议" ;;
+            esac
+          fi
 
           if [ -z "$type_name" ]; then
             if printf '%s' "$BODY" | grep -Eq '复现步骤|实际行为|崩溃|闪退|报错|异常'; then
               type_name="缺陷"
-            elif printf '%s' "$BODY" | grep -Eq '使用场景|期望功能|能不能|希望增加|建议增加|新功能'; then
+            elif printf '%s' "$BODY" | grep -Eq '使用场景|期望功能|期望的做法|期望做法|能不能|希望增加|建议增加|希望能提供|希望能增加|希望能加|希望能支持|新功能'; then
               type_name="功能建议"
             fi
           fi
 
           if [ -z "$type_name" ]; then
             echo "判定不出类型，保持原样"
+            echo "type_name=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -70,6 +82,7 @@ jobs:
             --jq ".[] | select(.name == \"$type_name\") | .node_id" | head -1)
           if [ -z "$type_id" ]; then
             echo "仓库里没有名为「$type_name」的 issue type"
+            echo "type_name=" >> "$GITHUB_OUTPUT"
             exit 1
           fi
 
@@ -78,9 +91,11 @@ jobs:
             -f issueId="$NODE_ID" \
             -f issueTypeId="$type_id" \
             --jq '.data.updateIssueIssueType.issue.issueType.name'
+          echo "type_name=$type_name" >> "$GITHUB_OUTPUT"
 
   need-info:
     runs-on: ubuntu-latest
+    needs: issue-type
     outputs:
       cleared: ${{ steps.check.outputs.cleared }}
     steps:
@@ -93,6 +108,7 @@ jobs:
           TITLE: ${{ github.event.issue.title }}
           BODY: ${{ github.event.issue.body }}
           LABELS: ${{ join(github.event.issue.labels.*.name, ',') }}
+          TYPE_NAME: ${{ needs.issue-type.outputs.type_name }}
         run: |
           set -uo pipefail
           echo "cleared=0" >> "$GITHUB_OUTPUT"
@@ -110,16 +126,8 @@ jobs:
             *",待确认需求,"*) pending_label=1 ;;
           esac
 
-          # 类型判定与 issue-type job 同一套规则；两个 job 并行，那边可能还没写完，这里自己算一遍。
-          # 兜底只看标题 emoji，不学 issue-type 的正文措辞规则：那条规则把「崩溃」当缺陷特征，
-          # 功能建议里顺口提一句就会被打成缺陷、又被要复现步骤 —— 判不准宁可不检查。
-          type_name=$(gh api "repos/$REPO/issues/$NUM" --jq '.type.name // ""' 2>/dev/null || true)
-          if [ -z "$type_name" ]; then
-            case "$TITLE" in
-              🐛*|🐞*|🚑*) type_name="缺陷" ;;
-              ✨*|💡*|🎉*|🙏*) type_name="功能建议" ;;
-            esac
-          fi
+          # 类型由 issue-type job 判定后经 needs 输出传入，不再在这里重算（并行跑时它可能还没写完 type）
+          type_name="${TYPE_NAME:-}"
 
           has_version() { printf '%s' "$BODY" | grep -Eq '版本|v[0-9]+\.[0-9]+\.[0-9]+'; }
 
