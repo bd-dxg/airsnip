@@ -98,17 +98,24 @@ fn child_at(
 ) -> Option<(IUIAutomationElement, Rect4)> {
     let mut child = unsafe { walker.GetFirstChildElementBuildCache(parent, cache) }.ok()?;
     // 含光标的候选先收集起来：面积最小的那个不一定能继续下钻（见函数文档），
-    // 得回头在「等面积的几个」里挑一个能钻得动的
-    let mut cands: Vec<(IUIAutomationElement, Rect4)> = Vec::new();
+    // 得回头在「等面积的几个」里挑一个能钻得动的。
+    // `all` / `rects` 与候选同下标，后者为 `None` 的元素不可能进 `cands`。
+    let mut all: Vec<IUIAutomationElement> = Vec::new();
+    let mut rects: Vec<Option<Rect4>> = Vec::new();
+    let mut cands: Vec<usize> = Vec::new();
     loop {
         if *budget == 0 {
             break;
         }
         *budget -= 1;
-        if let Some(r) = rect_of(&child)
-            && geom::contains(r, point)
-        {
-            cands.push((child.clone(), r));
+        let i = all.len();
+        let r = rect_of(&child);
+        all.push(child.clone());
+        rects.push(r);
+        // 离屏 / 已隐藏节点（滚出视口、折叠面板）仍可能带旧矩形，若参与最小面积选择
+        // 会把真正可见的控件压掉（issue #285）。`IsOffscreen` 缺失时当作可见，不误杀。
+        if keep_candidate(r, is_offscreen(&child), point) {
+            cands.push(i);
         }
         match unsafe { walker.GetNextSiblingElementBuildCache(&child, cache) } {
             Ok(next) => child = next,
@@ -116,17 +123,34 @@ fn child_at(
             Err(_) => break,
         }
     }
-    let smallest = cands.iter().map(|(_, r)| area(*r)).min()?;
-    // 同面积的合成层最多一两个，所以试前 `TIE_TRIES` 个就够；都不行就取第一个
-    // （面积最小的那一个本身仍是一档有效的层级）
-    let mut tied = cands.into_iter().filter(|(_, r)| area(*r) == smallest);
-    let first = tied.next()?;
-    for (el, r) in tied.take(TIE_TRIES) {
-        if unsafe { walker.GetFirstChildElementBuildCache(&el, cache) }.is_ok() {
-            return Some((el, r));
+    let picked = pick_candidate(&cands, &rects, |i| {
+        unsafe { walker.GetFirstChildElementBuildCache(&all[i], cache) }.is_ok()
+    })?;
+    Some((all[picked].clone(), rects[picked]?))
+}
+
+/// 候选筛选的纯函数部分（issue #285）：包含光标且不报告离屏。`rect` 为 `None` 或
+/// `offscreen` 为真都排除；单测直接跑这里，不依赖 COM。
+fn keep_candidate(rect: Option<Rect4>, offscreen: bool, point: (i32, i32)) -> bool {
+    !offscreen && rect.is_some_and(|r| geom::contains(r, point))
+}
+
+/// 从候选下标里挑一个（纯函数，issue #285）：**只在面积最小的一组里**挑能继续下钻的，
+/// 都不行就取第一个（面积最小那个本身仍是一档有效层级）；`first` 也必须参与下钻检查，
+/// 否则两个等大兄弟都能下钻时会漏掉它。不跨组回退——那只把「更细」换成「更粗」。
+fn pick_candidate(cands: &[usize], rects: &[Option<Rect4>], can_drill: impl Fn(usize) -> bool) -> Option<usize> {
+    let smallest = cands.iter().filter_map(|&i| rects[i].map(area)).min()?;
+    let tied: Vec<usize> = cands
+        .iter()
+        .copied()
+        .filter(|&i| rects[i].is_some_and(|r| area(r) == smallest))
+        .collect();
+    for &i in tied.iter().take(TIE_TRIES) {
+        if can_drill(i) {
+            return Some(i);
         }
     }
-    Some(first)
+    tied.first().copied()
 }
 
 fn area((_, _, w, h): Rect4) -> i64 {
@@ -137,5 +161,40 @@ fn rect_of(el: &IUIAutomationElement) -> Option<Rect4> {
     unsafe {
         let rc: RECT = el.CachedBoundingRectangle().ok()?;
         Some((rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top))
+    }
+}
+
+/// 缓存属性里查 `IsOffscreen`：查询失败（provider 不支持 / 未缓存）当作可见。
+fn is_offscreen(el: &IUIAutomationElement) -> bool {
+    unsafe { el.CachedIsOffscreen().map(|v| v.as_bool()).unwrap_or(false) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 离屏节点不参与候选（issue #285）：即使它的矩形压着光标，也不能把可见控件压掉。
+    #[test]
+    fn offscreen_node_is_not_a_candidate() {
+        let hit = Some((10, 10, 50, 20));
+        assert!(keep_candidate(hit, false, (20, 20)), "可见且含光标应保留");
+        assert!(!keep_candidate(hit, true, (20, 20)), "离屏必须排除");
+        assert!(!keep_candidate(hit, false, (500, 500)), "不含光标排除");
+        assert!(!keep_candidate(None, false, (20, 20)), "没矩形排除");
+    }
+
+    /// 并列分支挑选（issue #285）：`first` 也要试能否下钻，两个等大兄弟都能钻时不能漏掉它。
+    #[test]
+    fn first_tied_branch_is_also_probed_for_children() {
+        let rects = vec![Some((0, 0, 40, 20)), Some((0, 0, 40, 20)), Some((0, 0, 80, 80))];
+        // 两个等大兄弟（0、1）都能下钻 → 选第一个，不跳过它选第二个
+        assert_eq!(pick_candidate(&[0, 1, 2], &rects, |_| true), Some(0));
+        // 只有第二个能下钻 → 选第二个
+        assert_eq!(pick_candidate(&[0, 1, 2], &rects, |i| i == 1), Some(1));
+        // 都不能下钻 → 取面积最小的第一个（不回退到更大的 2）
+        assert_eq!(pick_candidate(&[0, 1, 2], &rects, |_| false), Some(0));
+        // 但面积更小的另一个组优先（不跨组）
+        let rects2 = vec![Some((0, 0, 80, 80)), Some((0, 0, 40, 20))];
+        assert_eq!(pick_candidate(&[0, 1], &rects2, |_| true), Some(1));
     }
 }
