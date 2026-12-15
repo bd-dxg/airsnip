@@ -37,7 +37,7 @@ pub(super) fn window_at(
             && is_candidate(hwnd)
             // 命中判定用 `GetWindowRect`（便宜），最终矩形才问 DWM（贵）；
             // DWM 拿不到有意义的矩形（DirectX 独占全屏等）就整个跳过，不回退 `GetWindowRect`
-            && let Some(frame) = dwm_frame_rect(hwnd)
+            && let Some(frame) = visible_frame_hit(dwm_frame_rect(hwnd), sx, sy)
             && let Some(rect) = clip(frame, origin, size)
         {
             return Some((hwnd.0 as isize, rect));
@@ -118,6 +118,13 @@ fn dwm_frame_rect(hwnd: HWND) -> Option<(i32, i32, i32, i32)> {
     nonempty(rc)
 }
 
+/// `GetWindowRect` 已（且已经）保证含光标，这里只校验可见边框：光标落在阴影带时
+/// `frame` 不含光标，返回 `None` 让调用方沿 Z 序继续找。
+fn visible_frame_hit(frame: Option<(i32, i32, i32, i32)>, sx: i32, sy: i32) -> Option<(i32, i32, i32, i32)> {
+    let frame = frame?;
+    contains(frame, sx, sy).then_some(frame)
+}
+
 fn nonempty(rc: RECT) -> Option<(i32, i32, i32, i32)> {
     let (w, h) = (rc.right - rc.left, rc.bottom - rc.top);
     (w > 0 && h > 0).then_some((rc.left, rc.top, w, h))
@@ -193,6 +200,22 @@ mod tests {
         assert!(!is_transparent_ex_style(0x0000_0100)); // 仅 WINDOWEDGE
         assert!(!is_transparent_ex_style(0x0008_0000)); // 仅 LAYERED
         assert!(!is_transparent_ex_style(0x0809_0000)); // LAYERED|TOOLWINDOW|APPWINDOW
+    }
+
+    /// 阴影带里的点不属于窗口（issue #285）：`GetWindowRect` 含光标但 DWM 可见边框不含，
+    /// 必须拒绝这一窗继续沿 Z 序找，不能拿一个不含光标的框当候选。
+    #[test]
+    fn cursor_in_shadow_band_is_rejected() {
+        // 视觉窗口 (10,10)-(210,210)：阴影带里的点不在框内，必须拒绝
+        let frame = (10, 10, 200, 200);
+        assert_eq!(visible_frame_hit(Some(frame), 5, 100), None, "左阴影带不应命中");
+        assert_eq!(visible_frame_hit(Some(frame), 100, 212), None, "底边阴影带不应命中");
+        assert_eq!(
+            visible_frame_hit(Some(frame), 100, 100),
+            Some(frame),
+            "可见边框内的点应命中"
+        );
+        assert_eq!(visible_frame_hit(None, 100, 100), None, "DWM 拿不到边框不回退");
     }
 
     /// 命中判定是半开区间：右/下边界上的点不属于该窗口（与 `SelRect::contains` 一致）。

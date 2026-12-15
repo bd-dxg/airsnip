@@ -35,6 +35,15 @@ impl super::super::Overlay {
         // 已经换窗口，或按下待定中（`pending.rect` 已定死）：此刻改候选会让
         // 「看到的」与「松手选中的」分叉，回包直接作废（ADR 0039 §12）。
         if hwnd != self.snap.hwnd() || self.snap.pending.is_some() {
+            // 但在途期间光标可能已经停到新窗口 / 新控件上（worker 忙时
+            // `WM_MOUSEMOVE` 不记录位置，issue #285），作废后按当前光标补一次查询；
+            // `pending.is_some()` 时不能补——候选已定死，必须等松手。
+            let reason = if self.snap.pending.is_some() {
+                "按下待定"
+            } else {
+                "窗口已变"
+            };
+            self.recheck_controls_at_cursor(reason);
             return;
         }
         if levels.is_empty() {
@@ -63,11 +72,50 @@ impl super::super::Overlay {
             return;
         }
         if !deepest.contains(cur.x - ox, cur.y - oy) {
+            // 回包是按请求发出时的光标算的，用户此时已停在别处：按当前位置补发一次，
+            // 否则没有新的 `WM_MOUSEMOVE`，候选会一直停在整窗 / 旧控件上（issue #285）
+            self.recheck_controls_at_cursor("回包不含光标");
             return;
         }
         if let Some(target) = self.snap.set_levels(levels) {
             self.snap_to(target, true);
         }
+        // 在途期间光标可能已移到同窗口内的别的控件：若回包仍含光标但已跑远
+        // （> `REQUERY_STEP`），按当前位置补一次，保证“停在哪就收敛到哪”（issue #285）。
+        // 光标没动 / 没跑远时 `needs_query` 为假，不会多发。
+        self.recheck_controls_at_cursor("已跑远");
+    }
+
+    /// 回包作废后按**当前光标位置**补发一次控件查询（issue #285）：
+    /// worker 忙期间 `WM_MOUSEMOVE` 直接跳过、不记录位置，用户停手后不会再有事件，
+    /// 所以必须现取 `GetCursorPos`（等于 coalesce 到最新坐标，不需要额外待办字段）。
+    /// 同一点已经查过就不再发（`last_query` 守门）——防止 provider 回一个不含光标的
+    /// 矩形时「补发 → 作废 → 再补发」转圈。
+    fn recheck_controls_at_cursor(&mut self, reason: &str) {
+        if !self.snap_enabled() || !self.control_snap || self.snap.pending.is_some() || self.uia.busy() {
+            return;
+        }
+        let mut cur = POINT::default();
+        if unsafe { GetCursorPos(&mut cur) }.is_err() {
+            return;
+        }
+        let (ox, oy) = (self.capture.origin_x, self.capture.origin_y);
+        let (x, y) = (cur.x - ox, cur.y - oy);
+        let Some(window) = self.snap.window() else {
+            return;
+        };
+        if !window.contains(x, y) || self.snap.last_query == Some((x, y)) {
+            return;
+        }
+        if !self.snap.needs_query(x, y) {
+            return;
+        }
+        self.snap.mark_queried(x, y);
+        crate::overlay::uia::debug(&format!(
+            "补查（{reason}）：光标在 ({x},{y})，对 hwnd={:#x} 重发",
+            self.snap.hwnd()
+        ));
+        self.request_controls(self.snap.hwnd(), cur.x, cur.y, window);
     }
 
     /// 空回包 → 延时补查一次（见 `snap::EMPTY_RETRY`）。不轮询：一次性定时器，命中即 `KillTimer`。

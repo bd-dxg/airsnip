@@ -17,8 +17,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_Full, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationTreeWalker,
-    UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_NamePropertyId,
-    UIA_ProcessIdPropertyId,
+    UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_IsOffscreenPropertyId,
+    UIA_NamePropertyId, UIA_ProcessIdPropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
@@ -174,6 +174,7 @@ fn build_cache(uia: &IUIAutomation) -> Option<IUIAutomationCacheRequest> {
             UIA_NamePropertyId,
             UIA_ClassNamePropertyId,
             UIA_ProcessIdPropertyId,
+            UIA_IsOffscreenPropertyId,
         ] {
             let _ = c.AddProperty(prop);
         }

@@ -27,7 +27,7 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, Co
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_Full, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement,
     IUIAutomationTreeWalker, UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
-    UIA_NamePropertyId,
+    UIA_IsOffscreenPropertyId, UIA_NamePropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GW_HWNDNEXT, GetClassNameW, GetCursorPos, GetTopWindow, GetWindow, GetWindowTextW, IsIconic, IsWindowVisible,
@@ -110,9 +110,10 @@ fn main() {
         println!("  {} 层，最长耗时 {ms}ms", path.len());
         for (i, info) in path.iter().enumerate() {
             println!(
-                "    L{:<2} ct={:<6} {}x{}@{},{} class='{}' name='{}'",
+                "    L{:<2} ct={:<6} off={} {}x{}@{},{} class='{}' name='{}'",
                 i,
                 info.ct,
+                info.offscreen as u8,
                 info.rect.2,
                 info.rect.3,
                 info.rect.0,
@@ -205,7 +206,9 @@ fn candidates(
             break;
         }
         *budget -= 1;
-        if let Some(info) = info_of(&child)
+        // 离屏 / 隐藏节点不参与候选（issue #285）；与 `drill.rs` 同步
+        if !is_offscreen(&child)
+            && let Some(info) = info_of(&child)
             && contains(info.rect, point)
         {
             out.push((child.clone(), info));
@@ -224,6 +227,8 @@ struct Info {
     class: String,
     name: String,
     rect: (i32, i32, i32, i32),
+    /// `IsOffscreen`（issue #285 验证用）：`--dump` 时看原始值，下钻时与 `drill.rs` 一致地过滤。
+    offscreen: bool,
 }
 
 impl Info {
@@ -237,8 +242,13 @@ impl Info {
             class: self.class.clone(),
             name: self.name.clone(),
             rect: self.rect,
+            offscreen: self.offscreen,
         }
     }
+}
+
+fn is_offscreen(el: &IUIAutomationElement) -> bool {
+    unsafe { el.CachedIsOffscreen().map(|v| v.as_bool()).unwrap_or(false) }
 }
 
 fn info_of(el: &IUIAutomationElement) -> Option<Info> {
@@ -249,6 +259,7 @@ fn info_of(el: &IUIAutomationElement) -> Option<Info> {
             class: el.CachedClassName().map(|s| s.to_string()).unwrap_or_default(),
             name: el.CachedName().map(|s| s.to_string()).unwrap_or_default(),
             rect: (rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top),
+            offscreen: is_offscreen(el),
         })
     }
 }
@@ -270,10 +281,11 @@ fn dump_tree(uia: &IUIAutomation, cache: &IUIAutomationCacheRequest, walker: &IU
         seen += 1;
         if let Some(i) = info_of(&el) {
             println!(
-                "{}D{:<2} ct={:<6} {}x{}@{},{} class='{}' name='{}'",
+                "{}D{:<2} ct={:<6} off={} {}x{}@{},{} class='{}' name='{}'",
                 "  ".repeat(depth),
                 depth,
                 i.ct,
+                i.offscreen as u8,
                 i.rect.2,
                 i.rect.3,
                 i.rect.0,
@@ -313,6 +325,7 @@ fn build_cache(uia: &IUIAutomation) -> Option<IUIAutomationCacheRequest> {
             UIA_ControlTypePropertyId,
             UIA_NamePropertyId,
             UIA_ClassNamePropertyId,
+            UIA_IsOffscreenPropertyId,
         ] {
             let _ = c.AddProperty(prop);
         }
