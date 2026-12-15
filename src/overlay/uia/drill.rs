@@ -10,8 +10,9 @@
 
 use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationTreeWalker,
+    IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationTreeWalker, UIA_E_TIMEOUT,
 };
+use windows::core::HRESULT;
 
 use super::debug;
 use super::geom;
@@ -23,6 +24,29 @@ const MAX_DEPTH: usize = 16;
 const NODE_BUDGET: usize = 400;
 /// 面积并列时最多试几个兄弟分支（只为避开同尺寸的合成层，见 `child_at`）。
 const TIE_TRIES: usize = 4;
+
+/// 下钻失败（通常是超时）：带上可读描述与「是否超时」。
+/// 只有超时会在覆盖层侧触发熔断，其它错误仍按原来的空结果处理。
+pub(super) struct DrillError {
+    pub(super) message: String,
+    pub(super) timed_out: bool,
+}
+
+/// 判断 HRESULT 是否是超时：
+/// - `UIA_E_TIMEOUT`（0x80131505，.NET 风格的 TimeoutException）
+/// - `HRESULT_FROM_WIN32(ERROR_TIMEOUT)`（0x800705B4，实测无响应窗口返回的是这个，
+///   `docs/uia-probe.md` 第四轮日志里那条「由于超时时间已过」就是它）
+fn is_timeout(code: HRESULT) -> bool {
+    let raw = code.0 as u32;
+    raw == UIA_E_TIMEOUT || raw == 0x8007_05B4
+}
+
+fn from_error(e: windows::core::Error) -> DrillError {
+    DrillError {
+        timed_out: is_timeout(e.code()),
+        message: format!("{}（0x{:08X}）", e.message(), e.code().0 as u32),
+    }
+}
 
 /// 从**目标窗口自己的元素树**往下找「包含光标的那个子元素」，返回「由深到浅」的层级矩形。
 ///
@@ -36,18 +60,18 @@ pub(super) fn levels_at(
     hwnd: isize,
     point: (i32, i32),
     frame: Rect4,
-) -> Vec<Rect4> {
+) -> Result<Vec<Rect4>, DrillError> {
     let h = windows::Win32::Foundation::HWND(hwnd as *mut core::ffi::c_void);
     let root = match unsafe { uia.ElementFromHandleBuildCache(h, cache) } {
         Ok(e) => e,
-        Err(_) => return Vec::new(),
+        Err(e) => return Err(from_error(e)),
     };
     // 由浅到深走一遍，只进「包含光标、面积最小」的那个子元素
     let mut path: Vec<Rect4> = Vec::new();
     let mut cur = root;
     let mut budget = NODE_BUDGET;
     for _ in 0..MAX_DEPTH {
-        let Some((child, rect)) = child_at(walker, cache, &cur, point, &mut budget) else {
+        let Some((child, rect)) = child_at(walker, cache, &cur, point, &mut budget)? else {
             break;
         };
         // 裁到窗口边框：Chromium 常给出比窗口还大的元素（整页滚动区）
@@ -80,7 +104,7 @@ pub(super) fn levels_at(
     ));
     // 由深到浅给覆盖层用（滚轮往上是父级）
     path.reverse();
-    path
+    Ok(path)
 }
 
 /// 在 `parent` 的子元素里挑包含光标的那个，返回元素与其矩形。
@@ -95,8 +119,12 @@ fn child_at(
     parent: &IUIAutomationElement,
     point: (i32, i32),
     budget: &mut usize,
-) -> Option<(IUIAutomationElement, Rect4)> {
-    let mut child = unsafe { walker.GetFirstChildElementBuildCache(parent, cache) }.ok()?;
+) -> Result<Option<(IUIAutomationElement, Rect4)>, DrillError> {
+    let mut child = match unsafe { walker.GetFirstChildElementBuildCache(parent, cache) } {
+        Ok(c) => c,
+        Err(e) if is_timeout(e.code()) => return Err(from_error(e)),
+        Err(_) => return Ok(None),
+    };
     // 含光标的候选先收集起来：面积最小的那个不一定能继续下钻（见函数文档），
     // 得回头在「等面积的几个」里挑一个能钻得动的。
     // `all` / `rects` 与候选同下标，后者为 `None` 的元素不可能进 `cands`。
@@ -119,14 +147,20 @@ fn child_at(
         }
         match unsafe { walker.GetNextSiblingElementBuildCache(&child, cache) } {
             Ok(next) => child = next,
+            Err(e) if is_timeout(e.code()) => return Err(from_error(e)),
             // 走到最后一个兄弟（`Err(S_OK)`）或出错：结束
             Err(_) => break,
         }
     }
-    let picked = pick_candidate(&cands, &rects, |i| {
+    let Some(picked) = pick_candidate(&cands, &rects, |i| {
         unsafe { walker.GetFirstChildElementBuildCache(&all[i], cache) }.is_ok()
-    })?;
-    Some((all[picked].clone(), rects[picked]?))
+    }) else {
+        return Ok(None);
+    };
+    let Some(rect) = rects[picked] else {
+        return Ok(None);
+    };
+    Ok(Some((all[picked].clone(), rect)))
 }
 
 /// 候选筛选的纯函数部分（issue #285）：包含光标且不报告离屏。`rect` 为 `None` 或
@@ -172,6 +206,14 @@ fn is_offscreen(el: &IUIAutomationElement) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 两种超时错误码都认（实测窗口返回 0x800705B4，不是 UIA_E_TIMEOUT）。
+    #[test]
+    fn timeout_codes_both_recognized() {
+        assert!(is_timeout(HRESULT(UIA_E_TIMEOUT as i32)));
+        assert!(is_timeout(HRESULT(0x8007_05B4u32 as i32)));
+        assert!(!is_timeout(HRESULT(0x8007_0005u32 as i32))); // E_ACCESSDENIED
+    }
 
     /// 离屏节点不参与候选（issue #285）：即使它的矩形压着光标，也不能把可见控件压掉。
     #[test]

@@ -326,3 +326,24 @@ issue 里担心的「要不要让浏览器临时打开辅助功能」不用做�
 - 覆盖度：跨轮累计已覆盖 5 个主流形态（Chromium / Win32 经典 / Windows Terminal / UWP / 资源管理器），
   单轮计数受遮挡影响，不代表能力不足。
 - 剩下的都是实现决策：超时期间显示什么、熔断粒度、预热时机。
+
+## 第八轮实测（issue #286）：CUIAutomation8 短超时
+
+`examples/uia-hang.rs` 造无响应窗口（`airsnip.uia-hang`，626×413 @247,240），
+`cargo test -- --ignored --nocapture uia_query_each_window` 逐窗口查询：
+
+```
+airsnip.uia-hang 框626x413@247,240 → 层级 0 None 耗时 213ms 错误 Some("由于超时时间已过，该操作返回。（0x800705B4） 超时=true")
+Ghost 框626x413@247,240 → 层级 1 Some((248, 271, 624, 381)) 耗时 2ms 错误 None
+Chrome_WidgetWin_1 框2512x1440@0,0 → 层级 12 Some((704, 691, 850, 87)) 耗时 159ms 错误 None
+Shell_TrayWnd 框48x1440@2512,0 → 层级 1 Some((2512, 655, 48, 88)) 耗时 31ms 错误 None
+```
+
+- 无响应窗口单次查询 **10 秒 → ~200ms**（`SetConnectionTimeout(200)` / `SetTransactionTimeout(200)`）。
+- 返回的 HRESULT 是 `0x800705B4`（`HRESULT_FROM_WIN32(ERROR_TIMEOUT)`），不是 `UIA_E_TIMEOUT`；
+  熔断判据两个都认。
+- 同一个 `uia-hang` 窗口在第一次超时后，Explorer 会接管成 `Ghost` 窗口（3–8ms 快速失败），
+  与第四轮观察一致。
+- 正常窗口耗时没有回归：Chrome 12 层 / 159–219ms（单次首次建树），任务栏 1 层 / 31ms。
+  `uia-probe point` 单点 13–44ms（TermControl 1 层）。
+- `examples/uia-probe.rs` 的 `Runtime::new` 也改成 `CUIAutomation8` + 200ms，探针量到的是真实超时。

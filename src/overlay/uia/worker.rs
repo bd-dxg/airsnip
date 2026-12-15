@@ -16,9 +16,9 @@ use std::time::Instant;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::UI::Accessibility::{
-    AutomationElementMode_Full, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationTreeWalker,
-    UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_IsOffscreenPropertyId,
-    UIA_NamePropertyId, UIA_ProcessIdPropertyId,
+    AutomationElementMode_Full, CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest,
+    IUIAutomationTreeWalker, UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
+    UIA_IsOffscreenPropertyId, UIA_NamePropertyId, UIA_ProcessIdPropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
@@ -49,7 +49,13 @@ pub(super) struct Reply {
     pub(super) elapsed_ms: u64,
     /// 查询失败的原因（超时 / 拒绝访问 / 无效指针…）。
     pub(super) error: Option<String>,
+    /// 失败是否为超时（用于熔断：短超时下耗时不到 `SLOW_MS`，但同样不该反复问）。
+    pub(super) timed_out: bool,
 }
+
+/// UIA 连接 / 事务超时（毫秒）：目标无响应时不再卡默认 10 秒。
+/// 下限不能低于 150ms——Chromium 首次建无障碍树实测 50–75ms，再低会误杀。
+const UIA_TIMEOUT_MS: u32 = 200;
 
 /// 请求通道深度 1：覆盖层永远只留最新一条，worker 忙时旧请求直接丢。
 pub(super) struct Worker {
@@ -104,13 +110,17 @@ fn run(rx: Receiver<Request>, overlay: HWND, replies: Arc<Mutex<Option<Reply>>>)
 
     while let Ok(req) = rx.recv() {
         let t0 = Instant::now();
-        let levels = levels_at(&uia, &cache, &walker, req.hwnd, (req.x, req.y), req.frame);
+        let (levels, error, timed_out) = match levels_at(&uia, &cache, &walker, req.hwnd, (req.x, req.y), req.frame) {
+            Ok(levels) => (levels, None, false),
+            Err(e) => (Vec::new(), Some(e.message), e.timed_out),
+        };
         let reply = Reply {
             seq: req.seq,
             hwnd: req.hwnd,
             levels,
             elapsed_ms: t0.elapsed().as_millis() as u64,
-            error: None,
+            error,
+            timed_out,
         };
         debug(&format!(
             "seq={} 点({},{}) → 层级 {} 耗时 {}ms 错误 {:?}",
@@ -133,19 +143,31 @@ fn run(rx: Receiver<Request>, overlay: HWND, replies: Arc<Mutex<Option<Reply>>>)
 }
 
 /// COM + UIA 一次初始化（worker 线程与集成测试共用）。
+///
+/// 用 `CUIAutomation8`（`IUIAutomation2`）并设置 200ms 连接 / 事务超时：
+/// 旧 `CUIAutomation` 的默认超时是 10 秒，目标无响应时整个 worker 会被卡住
+/// （`docs/uia-probe.md` 第四轮）。
 fn init_uia() -> Option<(IUIAutomation, IUIAutomationCacheRequest, IUIAutomationTreeWalker)> {
     unsafe {
         // UIA 客户端用 MTA：不要求消息泵，且允许在 worker 线程里自由调用
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
-    let uia: IUIAutomation = match unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) } {
+    let uia: IUIAutomation2 = match unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) } {
         Ok(u) => u,
         // 初始化失败（极罕见）：退回「只有整窗」——不报错、不卡
         Err(e) => {
-            debug(&format!("CoCreateInstance 失败：{}", e.message()));
+            debug(&format!("CoCreateInstance(CUIAutomation8) 失败：{}", e.message()));
             return None;
         }
     };
+    // 设置失败（理论上 Win10+ 不会）仍继续用默认超时，功能不退化成「无控件级」
+    if let Err(e) = unsafe { uia.SetConnectionTimeout(UIA_TIMEOUT_MS) } {
+        debug(&format!("SetConnectionTimeout 失败：{}", e.message()));
+    }
+    if let Err(e) = unsafe { uia.SetTransactionTimeout(UIA_TIMEOUT_MS) } {
+        debug(&format!("SetTransactionTimeout 失败：{}", e.message()));
+    }
+    let uia: IUIAutomation = uia.into();
     let cache = match build_cache(&uia) {
         Some(c) => c,
         None => {
@@ -213,7 +235,8 @@ mod tests {
                     && frame.2 > 40
                     && frame.3 > 40
                 {
-                    let levels = levels_at(
+                    let t0 = Instant::now();
+                    let result = levels_at(
                         &uia,
                         &cache,
                         &walker,
@@ -221,15 +244,21 @@ mod tests {
                         (frame.0 + frame.2 / 2, frame.1 + frame.3 / 2),
                         frame,
                     );
+                    let (levels, err) = match &result {
+                        Ok(l) => (l.as_slice(), None),
+                        Err(e) => (&[][..], Some(format!("{} 超时={}", e.message, e.timed_out))),
+                    };
                     println!(
-                        "{} 框{}x{}@{},{} → 层级 {} {:?}",
+                        "{} 框{}x{}@{},{} → 层级 {} {:?} 耗时 {}ms 错误 {:?}",
                         class,
                         frame.2,
                         frame.3,
                         frame.0,
                         frame.1,
                         levels.len(),
-                        levels.first()
+                        levels.first(),
+                        t0.elapsed().as_millis(),
+                        err
                     );
                     seen += 1;
                 }
@@ -274,7 +303,8 @@ mod tests {
                         for (ix, iy) in [(2, 3), (4, 4), (6, 5), (4, 7)] {
                             let x = frame.0 + frame.2 * ix / 8;
                             let y = frame.1 + frame.3 * iy / 8;
-                            let levels = levels_at(&uia, &cache, &walker, hwnd.0 as isize, (x, y), frame);
+                            let levels =
+                                levels_at(&uia, &cache, &walker, hwnd.0 as isize, (x, y), frame).unwrap_or_default();
                             println!(
                                 "{class} [{title}] 点({x},{y}) → 层级 {} 最深 {:?}",
                                 levels.len(),
