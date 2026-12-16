@@ -10,7 +10,7 @@
 
 use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationTreeWalker, UIA_E_TIMEOUT,
+    IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, UIA_E_TIMEOUT,
 };
 use windows::core::HRESULT;
 
@@ -20,7 +20,9 @@ use super::geom::Rect4;
 
 /// 向下最多钻几层（实测 Chromium 到按钮级要 14–16 层，见 `docs/uia-probe.md` 第七轮）。
 const MAX_DEPTH: usize = 16;
-/// 一次查询最多访问多少个元素（树可能很大，比如 Chromium 上千节点，必须能随时停）。
+/// 一次下钻最多发起几次跨进程取子元素调用（`BuildUpdatedCache`）。
+/// 按层批量预取后一层只需 1 次调用，**不再按元素个数计**——旧的 400 节点上限
+/// 会在兄弟很多的容器上提前截断：光标所在元素还没扫到就停在外层容器（issue #286）。
 const NODE_BUDGET: usize = 400;
 /// 面积并列时最多试几个兄弟分支（只为避开同尺寸的合成层，见 `child_at`）。
 const TIE_TRIES: usize = 4;
@@ -30,6 +32,12 @@ const TIE_TRIES: usize = 4;
 pub(super) struct DrillError {
     pub(super) message: String,
     pub(super) timed_out: bool,
+}
+
+impl std::fmt::Debug for DrillError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
 }
 
 /// 判断 HRESULT 是否是超时：
@@ -50,13 +58,17 @@ fn from_error(e: windows::core::Error) -> DrillError {
 
 /// 从**目标窗口自己的元素树**往下找「包含光标的那个子元素」，返回「由深到浅」的层级矩形。
 ///
+/// 每次展开一个节点用 `BuildUpdatedCache(Element|Children)` **一次取回整层子元素**
+/// （issue #286），不再靠 `ControlViewWalker` 逐兄弟跳进程。
+/// 按层批量预取需调用方传入 `kids_cache`（见 `worker::build_kids_cache`）。
+///
 /// 为什么不用 `ElementFromPoint`：它做的是**全局命中测试**，而截图覆盖层铺满屏幕且最上层，
 /// 于是一定先命中覆盖层自己（实测日志：`根进程 …(airsnip.overlay)`）——控件级永远不会生效。
 /// 从 `ElementFromHandle` 向下走则完全不依赖全局命中：覆盖层、全屏遮挡物都影响不到它。
 pub(super) fn levels_at(
     uia: &IUIAutomation,
     cache: &IUIAutomationCacheRequest,
-    walker: &IUIAutomationTreeWalker,
+    kids_cache: &IUIAutomationCacheRequest,
     hwnd: isize,
     point: (i32, i32),
     frame: Rect4,
@@ -70,8 +82,9 @@ pub(super) fn levels_at(
     let mut path: Vec<Rect4> = Vec::new();
     let mut cur = root;
     let mut budget = NODE_BUDGET;
+    let mut preloaded: Option<Vec<IUIAutomationElement>> = None;
     for _ in 0..MAX_DEPTH {
-        let Some((child, rect)) = child_at(walker, cache, &cur, point, &mut budget)? else {
+        let Some((child, rect, kids)) = child_at(kids_cache, &cur, point, &mut budget, preloaded.take())? else {
             break;
         };
         // 裁到窗口边框：Chromium 常给出比窗口还大的元素（整页滚动区）
@@ -86,6 +99,7 @@ pub(super) fn levels_at(
             path.push(c);
         }
         cur = child;
+        preloaded = kids;
     }
     // 一点子元素都没拿到（自绘界面 / UWP 宿主）：至少给一层「客户区」。
     // 截窗口内容而不要标题栏与边框是高频需求，而这层不靠 UIA，两个 Win32 调用就能拿。
@@ -112,18 +126,22 @@ pub(super) fn levels_at(
 /// 首选**面积最小**的，但面积并列时优先「还能继续下钻」的分支——浏览器里
 /// `BrowserRootView` 与 `Intermediate D3D Window` 是两个同面积兄弟节点，后者是合成层、
 /// 没有子元素，按「取第一个最小值」会永远停在整块内容区（issue #269 的根因之一）。
-/// `budget` 是这次查询的总节点预算：树可能很浅也可能很大（Chromium 上千节点），要能随时停。
+/// `budget` 是这次查询的跨进程调用预算（每次 `BuildUpdatedCache` 扣 1）；
+/// 单层子元素已经一次取回，逐元素读缓存属性是本地开销，**不再按元素个数截断**。
+/// 返回选中元素、它的矩形、以及已经取过的它的子元素列表（留给下一层，避免重复跳进程）。
 fn child_at(
-    walker: &IUIAutomationTreeWalker,
-    cache: &IUIAutomationCacheRequest,
+    kids_cache: &IUIAutomationCacheRequest,
     parent: &IUIAutomationElement,
     point: (i32, i32),
     budget: &mut usize,
-) -> Result<Option<(IUIAutomationElement, Rect4)>, DrillError> {
-    let mut child = match unsafe { walker.GetFirstChildElementBuildCache(parent, cache) } {
-        Ok(c) => c,
-        Err(e) if is_timeout(e.code()) => return Err(from_error(e)),
-        Err(_) => return Ok(None),
+    preloaded: Option<Vec<IUIAutomationElement>>,
+) -> Result<Option<(IUIAutomationElement, Rect4, Option<Vec<IUIAutomationElement>>)>, DrillError> {
+    let children = match preloaded {
+        Some(c) => c,
+        None => match cached_children(parent, kids_cache, budget) {
+            Ok(c) => c,
+            Err(e) => return Err(from_error(e)),
+        },
     };
     // 含光标的候选先收集起来：面积最小的那个不一定能继续下钻（见函数文档），
     // 得回头在「等面积的几个」里挑一个能钻得动的。
@@ -131,11 +149,7 @@ fn child_at(
     let mut all: Vec<IUIAutomationElement> = Vec::new();
     let mut rects: Vec<Option<Rect4>> = Vec::new();
     let mut cands: Vec<usize> = Vec::new();
-    loop {
-        if *budget == 0 {
-            break;
-        }
-        *budget -= 1;
+    for child in children {
         let i = all.len();
         let r = rect_of(&child);
         all.push(child.clone());
@@ -145,22 +159,55 @@ fn child_at(
         if keep_candidate(r, is_offscreen(&child), point) {
             cands.push(i);
         }
-        match unsafe { walker.GetNextSiblingElementBuildCache(&child, cache) } {
-            Ok(next) => child = next,
-            Err(e) if is_timeout(e.code()) => return Err(from_error(e)),
-            // 走到最后一个兄弟（`Err(S_OK)`）或出错：结束
-            Err(_) => break,
-        }
     }
-    let Some(picked) = pick_candidate(&cands, &rects, |i| {
-        unsafe { walker.GetFirstChildElementBuildCache(&all[i], cache) }.is_ok()
-    }) else {
+    // 并列分支探测：超时错误必须上抛（不当作「没子元素」），否则会选错分支且丢熔断标记。
+    let mut probed: Vec<(usize, Vec<IUIAutomationElement>)> = Vec::new();
+    let picked = pick_candidate(&cands, &rects, |i| {
+        let kids = match cached_children(&all[i], kids_cache, budget) {
+            Ok(k) => k,
+            Err(e) => return Err(from_error(e)),
+        };
+        let has = !kids.is_empty();
+        probed.push((i, kids));
+        Ok(has)
+    })?;
+    let Some(picked) = picked else {
         return Ok(None);
     };
     let Some(rect) = rects[picked] else {
         return Ok(None);
     };
-    Ok(Some((all[picked].clone(), rect)))
+    let kids = probed.into_iter().find(|(i, _)| *i == picked).map(|(_, k)| k);
+    Ok(Some((all[picked].clone(), rect, kids)))
+}
+
+/// 一次跨进程调用取回 `parent` 的全部直接子元素（`TreeScope_Element | TreeScope_Children`
+/// + `ControlViewCondition`，与 `ControlViewWalker` 同一套筛选）。
+/// 没有子元素时 `GetCachedChildren` 返回空指针（windows-rs 层表现为 `code == 0` 的 Err），
+/// 当作空列表，不当成失败。
+fn cached_children(
+    parent: &IUIAutomationElement,
+    kids_cache: &IUIAutomationCacheRequest,
+    budget: &mut usize,
+) -> Result<Vec<IUIAutomationElement>, windows::core::Error> {
+    if *budget == 0 {
+        return Ok(Vec::new());
+    }
+    *budget -= 1;
+    let updated = unsafe { parent.BuildUpdatedCache(kids_cache) }?;
+    let arr = match unsafe { updated.GetCachedChildren() } {
+        Ok(a) => a,
+        Err(e) if e.code() == HRESULT(0) => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let n = unsafe { arr.Length() }.unwrap_or(0).max(0) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        if let Ok(el) = unsafe { arr.GetElement(i as i32) } {
+            out.push(el);
+        }
+    }
+    Ok(out)
 }
 
 /// 候选筛选的纯函数部分（issue #285）：包含光标且不报告离屏。`rect` 为 `None` 或
@@ -172,19 +219,26 @@ fn keep_candidate(rect: Option<Rect4>, offscreen: bool, point: (i32, i32)) -> bo
 /// 从候选下标里挑一个（纯函数，issue #285）：**只在面积最小的一组里**挑能继续下钻的，
 /// 都不行就取第一个（面积最小那个本身仍是一档有效层级）；`first` 也必须参与下钻检查，
 /// 否则两个等大兄弟都能下钻时会漏掉它。不跨组回退——那只把「更细」换成「更粗」。
-fn pick_candidate(cands: &[usize], rects: &[Option<Rect4>], can_drill: impl Fn(usize) -> bool) -> Option<usize> {
-    let smallest = cands.iter().filter_map(|&i| rects[i].map(area)).min()?;
+/// `can_drill` 返回 `Result`：探测超时等错误上抛，不当作「没子元素」。
+fn pick_candidate(
+    cands: &[usize],
+    rects: &[Option<Rect4>],
+    mut can_drill: impl FnMut(usize) -> Result<bool, DrillError>,
+) -> Result<Option<usize>, DrillError> {
+    let Some(smallest) = cands.iter().filter_map(|&i| rects[i].map(area)).min() else {
+        return Ok(None);
+    };
     let tied: Vec<usize> = cands
         .iter()
         .copied()
         .filter(|&i| rects[i].is_some_and(|r| area(r) == smallest))
         .collect();
     for &i in tied.iter().take(TIE_TRIES) {
-        if can_drill(i) {
-            return Some(i);
+        if can_drill(i)? {
+            return Ok(Some(i));
         }
     }
-    tied.first().copied()
+    Ok(tied.first().copied())
 }
 
 fn area((_, _, w, h): Rect4) -> i64 {
@@ -228,15 +282,25 @@ mod tests {
     /// 并列分支挑选（issue #285）：`first` 也要试能否下钻，两个等大兄弟都能钻时不能漏掉它。
     #[test]
     fn first_tied_branch_is_also_probed_for_children() {
+        let ok = |f: fn(usize) -> bool| move |i: usize| Ok(f(i));
+        let ok_all = |_| Ok(true);
         let rects = vec![Some((0, 0, 40, 20)), Some((0, 0, 40, 20)), Some((0, 0, 80, 80))];
         // 两个等大兄弟（0、1）都能下钻 → 选第一个，不跳过它选第二个
-        assert_eq!(pick_candidate(&[0, 1, 2], &rects, |_| true), Some(0));
+        assert_eq!(pick_candidate(&[0, 1, 2], &rects, ok_all).unwrap(), Some(0));
         // 只有第二个能下钻 → 选第二个
-        assert_eq!(pick_candidate(&[0, 1, 2], &rects, |i| i == 1), Some(1));
+        assert_eq!(pick_candidate(&[0, 1, 2], &rects, ok(|i| i == 1)).unwrap(), Some(1));
         // 都不能下钻 → 取面积最小的第一个（不回退到更大的 2）
-        assert_eq!(pick_candidate(&[0, 1, 2], &rects, |_| false), Some(0));
+        assert_eq!(pick_candidate(&[0, 1, 2], &rects, ok(|_| false)).unwrap(), Some(0));
         // 但面积更小的另一个组优先（不跨组）
         let rects2 = vec![Some((0, 0, 80, 80)), Some((0, 0, 40, 20))];
-        assert_eq!(pick_candidate(&[0, 1], &rects2, |_| true), Some(1));
+        assert_eq!(pick_candidate(&[0, 1], &rects2, ok_all).unwrap(), Some(1));
+        // 探测超时上抛，不静默回退到 tied.first()
+        let err = pick_candidate(&[0, 1], &rects, |_| {
+            Err(DrillError {
+                message: "timeout".into(),
+                timed_out: true,
+            })
+        });
+        assert!(err.is_err(), "探测超时必须上抛");
     }
 }

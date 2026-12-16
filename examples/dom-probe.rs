@@ -26,8 +26,8 @@ use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAtt
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_Full, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement,
-    IUIAutomationTreeWalker, UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
-    UIA_IsOffscreenPropertyId, UIA_NamePropertyId,
+    IUIAutomationTreeWalker, TreeScope, TreeScope_Children, TreeScope_Element, UIA_BoundingRectanglePropertyId,
+    UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_IsOffscreenPropertyId, UIA_NamePropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GW_HWNDNEXT, GetClassNameW, GetCursorPos, GetTopWindow, GetWindow, GetWindowTextW, IsIconic, IsWindowVisible,
@@ -61,6 +61,7 @@ fn main() {
     let uia: IUIAutomation =
         unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.expect("CoCreateInstance");
     let cache = build_cache(&uia).expect("CreateCacheRequest");
+    let kids_cache = build_kids_cache(&uia).expect("CreateCacheRequest(kids)");
     let walker = unsafe { uia.ControlViewWalker() }.expect("ControlViewWalker");
 
     let Some(top) = find_window(&needle, &title_needle) else {
@@ -101,13 +102,13 @@ fn main() {
     for (x, y) in points {
         println!("---- 点 ({x},{y}) ----");
         let t0 = std::time::Instant::now();
-        let path = dig(&uia, &cache, &walker, top, (x, y), frame);
+        let path = dig(&uia, &cache, &kids_cache, top, (x, y), frame);
         let ms = t0.elapsed().as_millis();
         if path.is_empty() {
             println!("  0 层（该窗口没有可用的子元素）耗时 {ms}ms");
             continue;
         }
-        println!("  {} 层，最长耗时 {ms}ms", path.len());
+        println!("  {} 层，耗时 {ms}ms", path.len());
         for (i, info) in path.iter().enumerate() {
             println!(
                 "    L{:<2} ct={:<6} off={} {}x{}@{},{} class='{}' name='{}'",
@@ -127,13 +128,12 @@ fn main() {
 
 /// 与 `overlay::uia::worker::query` 同路径的向下钻取，返回「由浅到深」的层级矩形。
 ///
-/// 面积最小的分支优先，但**面积并列时优先能继续下钻的那个**：浏览器里
-/// `BrowserRootView` 与 `Intermediate D3D Window` 是两个同面积兄弟节点，后者是合成层、
-/// 没有子元素，选错就永远停在整块内容区（issue #269 的根因之一）。
+/// 按层批量预取（issue #286）：每层用 `BuildUpdatedCache(Element|Children)` 一次取回
+/// 整层子元素，替代逐兄弟 `GetNextSiblingElementBuildCache`。
 fn dig(
     uia: &IUIAutomation,
     cache: &IUIAutomationCacheRequest,
-    walker: &IUIAutomationTreeWalker,
+    kids_cache: &IUIAutomationCacheRequest,
     hwnd: HWND,
     point: (i32, i32),
     frame: (i32, i32, i32, i32),
@@ -144,12 +144,13 @@ fn dig(
     let mut path = Vec::new();
     let mut cur = root;
     let mut budget = NODE_BUDGET;
+    let mut preloaded: Option<Vec<IUIAutomationElement>> = None;
     for _ in 0..MAX_DEPTH {
-        let cands = candidates(walker, cache, &cur, point, &mut budget);
+        let cands = candidates(kids_cache, &cur, point, &mut budget, preloaded.take());
         if cands.is_empty() {
             break;
         }
-        let Some((child, info)) = pick(walker, cache, cands) else {
+        let Some((child, info, kids)) = pick(kids_cache, cands, &mut budget) else {
             break;
         };
         let Some(clipped) = clip(info.rect, frame) else {
@@ -163,17 +164,19 @@ fn dig(
             path.push(Info { rect: clipped, ..info });
         }
         cur = child;
+        preloaded = kids;
     }
     path
 }
 
 /// 从「含光标、面积升序」的候选里挑一个：**只在面积最小的一组里**挑能继续下钻的那个，
 /// 都不行就取第一个（面积最小那个）。不跨组回退——那会把「更细」换成「更粗」。
+/// 返回选中元素、信息、已取过的它的子元素（留给下一层复用）。
 fn pick(
-    walker: &IUIAutomationTreeWalker,
-    cache: &IUIAutomationCacheRequest,
+    kids_cache: &IUIAutomationCacheRequest,
     cands: Vec<(IUIAutomationElement, Info)>,
-) -> Option<(IUIAutomationElement, Info)> {
+    budget: &mut usize,
+) -> Option<(IUIAutomationElement, Info, Option<Vec<IUIAutomationElement>>)> {
     let min_area = cands.first().map(|(_, i)| i.area())?;
     // 已按面积升序：等面积的必然相邻；同面积的合成层最多一两个，故只试前几个
     let tied: Vec<(IUIAutomationElement, Info)> = cands
@@ -181,41 +184,71 @@ fn pick(
         .take_while(|(_, i)| i.area() == min_area)
         .take(TIE_TRIES)
         .collect();
-    for (el, info) in &tied {
-        if unsafe { walker.GetFirstChildElementBuildCache(el, cache) }.is_ok() {
-            return Some((el.clone(), info.clone_info()));
-        }
+    if tied.is_empty() {
+        return None;
     }
-    tied.into_iter().next()
-}
-
-/// 直接子元素里「含光标」的全部候选，按面积升序。
-fn candidates(
-    walker: &IUIAutomationTreeWalker,
-    cache: &IUIAutomationCacheRequest,
-    parent: &IUIAutomationElement,
-    point: (i32, i32),
-    budget: &mut usize,
-) -> Vec<(IUIAutomationElement, Info)> {
-    let Ok(mut child) = (unsafe { walker.GetFirstChildElementBuildCache(parent, cache) }) else {
-        return Vec::new();
-    };
-    let mut out: Vec<(IUIAutomationElement, Info)> = Vec::new();
-    loop {
+    for (el, info) in &tied {
         if *budget == 0 {
             break;
         }
         *budget -= 1;
+        let kids = cached_children(el, kids_cache);
+        if !kids.is_empty() {
+            return Some((el.clone(), info.clone_info(), Some(kids)));
+        }
+    }
+    let first = tied.into_iter().next()?;
+    Some((first.0, first.1, None))
+}
+
+/// 一次取回整层子元素（与 `drill::cached_children` 同步）。
+fn cached_children(parent: &IUIAutomationElement, kids_cache: &IUIAutomationCacheRequest) -> Vec<IUIAutomationElement> {
+    let updated = match unsafe { parent.BuildUpdatedCache(kids_cache) } {
+        Ok(u) => u,
+        Err(_) => return Vec::new(),
+    };
+    // 没有子元素时返回空指针（`code == 0` 的 Err），当作空列表
+    let arr = match unsafe { updated.GetCachedChildren() } {
+        Ok(a) => a,
+        Err(e) if e.code().0 == 0 => return Vec::new(),
+        Err(_) => return Vec::new(),
+    };
+    let n = unsafe { arr.Length() }.unwrap_or(0).max(0) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        if let Ok(el) = unsafe { arr.GetElement(i as i32) } {
+            out.push(el);
+        }
+    }
+    out
+}
+
+/// 直接子元素里「含光标」的全部候选，按面积升序。
+fn candidates(
+    kids_cache: &IUIAutomationCacheRequest,
+    parent: &IUIAutomationElement,
+    point: (i32, i32),
+    budget: &mut usize,
+    preloaded: Option<Vec<IUIAutomationElement>>,
+) -> Vec<(IUIAutomationElement, Info)> {
+    let mut out: Vec<(IUIAutomationElement, Info)> = Vec::new();
+    let children = match preloaded {
+        Some(c) => c,
+        None => {
+            if *budget == 0 {
+                return Vec::new();
+            }
+            *budget -= 1;
+            cached_children(parent, kids_cache)
+        }
+    };
+    for child in children {
         // 离屏 / 隐藏节点不参与候选（issue #285）；与 `drill.rs` 同步
         if !is_offscreen(&child)
             && let Some(info) = info_of(&child)
             && contains(info.rect, point)
         {
-            out.push((child.clone(), info));
-        }
-        match unsafe { walker.GetNextSiblingElementBuildCache(&child, cache) } {
-            Ok(next) => child = next,
-            Err(_) => break,
+            out.push((child, info));
         }
     }
     out.sort_by_key(|(_, i)| i.area());
@@ -332,6 +365,28 @@ fn build_cache(uia: &IUIAutomation) -> Option<IUIAutomationCacheRequest> {
         // 必须是 `Full`：`None` 模式下元素不保留 underlying element，树导航会报「无效指针」
         let _ = c.SetAutomationElementMode(AutomationElementMode_Full);
         let _ = c.SetTreeFilter(&uia.CreateTrueCondition().ok()?);
+        Some(c)
+    }
+}
+
+/// 按层批量预取（issue #286）：一次 `BuildUpdatedCache` 拿回当前节点的**全部直接子元素**属性，
+/// 取代逐兄弟 `GetNextSiblingElementBuildCache`（每个兄弟一次跨进程调用）。
+fn build_kids_cache(uia: &IUIAutomation) -> Option<IUIAutomationCacheRequest> {
+    unsafe {
+        let c = uia.CreateCacheRequest().ok()?;
+        for prop in [
+            UIA_BoundingRectanglePropertyId,
+            UIA_ControlTypePropertyId,
+            UIA_NamePropertyId,
+            UIA_ClassNamePropertyId,
+            UIA_IsOffscreenPropertyId,
+        ] {
+            let _ = c.AddProperty(prop);
+        }
+        let _ = c.SetAutomationElementMode(AutomationElementMode_Full);
+        // 与 `ControlViewWalker` 用同一套筛选，否则会多出 RawView 里才有的节点
+        let _ = c.SetTreeFilter(&uia.ControlViewCondition().ok()?);
+        let _ = c.SetTreeScope(TreeScope(TreeScope_Element.0 | TreeScope_Children.0));
         Some(c)
     }
 }

@@ -101,10 +101,17 @@ impl Uia {
         if should_block(reply.elapsed_ms, reply.timed_out) {
             self.block(reply.hwnd);
         }
-        if reply.error.is_some() {
+        // 超时错误直接丢弃（窗口已拉黑）；**非超时错误**（如 `E_ACCESSDENIED`）
+        // 仍按旧行为返回空层级，让覆盖层走 `schedule_empty_retry` 的空结果补查（Phase 1 审查补回）。
+        if reply.error.is_some() && reply.timed_out {
             return None;
         }
-        Some((reply.hwnd, reply.levels))
+        let levels = if reply.error.is_some() {
+            Vec::new()
+        } else {
+            reply.levels
+        };
+        Some((reply.hwnd, levels))
     }
 
     /// 是否有请求在途（worker 正在算上一次）：在途时不再发，避免堆积。

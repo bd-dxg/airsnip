@@ -347,3 +347,21 @@ Shell_TrayWnd 框48x1440@2512,0 → 层级 1 Some((2512, 655, 48, 88)) 耗时 31
 - 正常窗口耗时没有回归：Chrome 12 层 / 159–219ms（单次首次建树），任务栏 1 层 / 31ms。
   `uia-probe point` 单点 13–44ms（TermControl 1 层）。
 - `examples/uia-probe.rs` 的 `Runtime::new` 也改成 `CUIAutomation8` + 200ms，探针量到的是真实超时。
+
+## 第九轮实测（issue #286 Phase 2）：按层批量预取
+
+`drill.rs` 的 `child_at` 从逐兄弟 `ControlViewWalker::GetNextSiblingElementBuildCache` 改成
+`BuildUpdatedCache(TreeScope_Element | TreeScope_Children + ControlViewCondition)` 一次取回整层
+子元素。`examples/dom-probe.rs` 同进程跑新旧两条路径对比（Edge / LINUX DO，窗口 2512x1440）：
+
+| 采样点 | 层级 | 新版 | 旧版 | 结果一致 |
+| --- | --- | --- | --- | --- |
+| (963,960) | 12 | 47ms | 58ms | 是 |
+| (942,720) | 12 | 39ms | 58ms | 是 |
+| (1570,900) | 9 | 32ms | 47ms | 是 |
+| (1256,1260) | 10 | 35ms | 88ms | 是 |
+
+- `uia_query_each_window`：Chrome 12 层 **37ms**（Phase 1 时 159–219ms）；Qt 12 层 12ms；任务栏 1 层 23ms。
+- `web_element_drill_down_reaches_dom` 通过（Chrome 8–12 层）。
+- 坑：没有子元素时 `GetCachedChildren` 返回空指针，windows-rs 表现为 `code == 0` 的 `Err`
+  而不是 `Ok(空数组)`；不把 `code == 0` 当空列表会让「任务栏子节点」整个被当成失败。

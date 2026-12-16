@@ -16,9 +16,9 @@ use std::time::Instant;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::UI::Accessibility::{
-    AutomationElementMode_Full, CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest,
-    IUIAutomationTreeWalker, UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
-    UIA_IsOffscreenPropertyId, UIA_NamePropertyId, UIA_ProcessIdPropertyId,
+    AutomationElementMode_Full, CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest, TreeScope,
+    TreeScope_Children, TreeScope_Element, UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId,
+    UIA_ControlTypePropertyId, UIA_IsOffscreenPropertyId, UIA_NamePropertyId, UIA_ProcessIdPropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
@@ -54,7 +54,8 @@ pub(super) struct Reply {
 }
 
 /// UIA 连接 / 事务超时（毫秒）：目标无响应时不再卡默认 10 秒。
-/// 下限不能低于 150ms——Chromium 首次建无障碍树实测 50–75ms，再低会误杀。
+/// 下限不能低于 150ms（Chromium 首次建无障碍树早期实测 50–75ms；issue #286 实测 159–219ms，
+/// 按层批量预取后降到 ~37ms），200ms 留余量又不至于卡住交互。
 const UIA_TIMEOUT_MS: u32 = 200;
 
 /// 请求通道深度 1：覆盖层永远只留最新一条，worker 忙时旧请求直接丢。
@@ -94,7 +95,7 @@ impl Worker {
 
 /// worker 主循环：COM 初始化一次，之后逐条处理请求直到通道关闭。
 fn run(rx: Receiver<Request>, overlay: HWND, replies: Arc<Mutex<Option<Reply>>>) {
-    let Some((uia, cache, walker)) = init_uia() else {
+    let Some((uia, cache, kids_cache)) = init_uia() else {
         return;
     };
     // 预热：拿一个必然失败的坐标做一次转移，让 provider 提前起来
@@ -110,7 +111,8 @@ fn run(rx: Receiver<Request>, overlay: HWND, replies: Arc<Mutex<Option<Reply>>>)
 
     while let Ok(req) = rx.recv() {
         let t0 = Instant::now();
-        let (levels, error, timed_out) = match levels_at(&uia, &cache, &walker, req.hwnd, (req.x, req.y), req.frame) {
+        let (levels, error, timed_out) = match levels_at(&uia, &cache, &kids_cache, req.hwnd, (req.x, req.y), req.frame)
+        {
             Ok(levels) => (levels, None, false),
             Err(e) => (Vec::new(), Some(e.message), e.timed_out),
         };
@@ -147,7 +149,7 @@ fn run(rx: Receiver<Request>, overlay: HWND, replies: Arc<Mutex<Option<Reply>>>)
 /// 用 `CUIAutomation8`（`IUIAutomation2`）并设置 200ms 连接 / 事务超时：
 /// 旧 `CUIAutomation` 的默认超时是 10 秒，目标无响应时整个 worker 会被卡住
 /// （`docs/uia-probe.md` 第四轮）。
-fn init_uia() -> Option<(IUIAutomation, IUIAutomationCacheRequest, IUIAutomationTreeWalker)> {
+fn init_uia() -> Option<(IUIAutomation, IUIAutomationCacheRequest, IUIAutomationCacheRequest)> {
     unsafe {
         // UIA 客户端用 MTA：不要求消息泵，且允许在 worker 线程里自由调用
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -175,19 +177,41 @@ fn init_uia() -> Option<(IUIAutomation, IUIAutomationCacheRequest, IUIAutomation
             return None;
         }
     };
-    let walker = match unsafe { uia.ControlViewWalker() } {
-        Ok(w) => w,
-        Err(e) => {
-            debug(&format!("ControlViewWalker 失败：{}", e.message()));
+    let kids_cache = match build_kids_cache(&uia) {
+        Some(c) => c,
+        None => {
+            debug("CreateCacheRequest(kids) 失败");
             return None;
         }
     };
-    Some((uia, cache, walker))
+    Some((uia, cache, kids_cache))
 }
 
 /// 缓存请求：一次跨进程往返取回全部需要的属性。
 /// **必须是 `Full`**：`None` 模式下元素不保留 underlying element，树导航（上溯父级）会报「无效指针」。
 fn build_cache(uia: &IUIAutomation) -> Option<IUIAutomationCacheRequest> {
+    let filter = unsafe { uia.CreateTrueCondition() }.ok()?;
+    build_request(uia, filter)
+}
+
+/// 按层批量预取的缓存请求（issue #286）：`TreeScope_Element | TreeScope_Children` +
+/// `ControlViewCondition`，让一次 `BuildUpdatedCache` 就把当前节点的全部直接子元素拖回来，
+/// 取代逐兄弟 `GetNextSiblingElementBuildCache`（每个兄弟一次跨进程调用）。
+/// `ControlViewCondition` 与原先的 `ControlViewWalker` 是同一套筛选，否则会多出 RawView 节点。
+fn build_kids_cache(uia: &IUIAutomation) -> Option<IUIAutomationCacheRequest> {
+    let filter = unsafe { uia.ControlViewCondition() }.ok()?;
+    let c = build_request(uia, filter);
+    if let Some(c) = &c {
+        // `TreeScope` 没有实现 `BitOr`，只能手写位或
+        let _ = unsafe { c.SetTreeScope(TreeScope(TreeScope_Element.0 | TreeScope_Children.0)) };
+    }
+    c
+}
+
+fn build_request(
+    uia: &IUIAutomation,
+    filter: windows::Win32::UI::Accessibility::IUIAutomationCondition,
+) -> Option<IUIAutomationCacheRequest> {
     unsafe {
         let c = uia.CreateCacheRequest().ok()?;
         for prop in [
@@ -201,7 +225,7 @@ fn build_cache(uia: &IUIAutomation) -> Option<IUIAutomationCacheRequest> {
             let _ = c.AddProperty(prop);
         }
         let _ = c.SetAutomationElementMode(AutomationElementMode_Full);
-        let _ = c.SetTreeFilter(&uia.CreateTrueCondition().ok()?);
+        let _ = c.SetTreeFilter(&filter);
         Some(c)
     }
 }
@@ -223,7 +247,7 @@ mod tests {
     #[test]
     #[ignore = "需要真实桌面"]
     fn uia_query_each_window() {
-        let Some((uia, cache, walker)) = init_uia() else {
+        let Some((uia, cache, kids_cache)) = init_uia() else {
             panic!("UIA 初始化失败");
         };
         let mut hwnd = unsafe { GetTopWindow(None) }.unwrap_or_default();
@@ -239,7 +263,7 @@ mod tests {
                     let result = levels_at(
                         &uia,
                         &cache,
-                        &walker,
+                        &kids_cache,
                         hwnd.0 as isize,
                         (frame.0 + frame.2 / 2, frame.1 + frame.3 / 2),
                         frame,
@@ -248,18 +272,20 @@ mod tests {
                         Ok(l) => (l.as_slice(), None),
                         Err(e) => (&[][..], Some(format!("{} 超时={}", e.message, e.timed_out))),
                     };
-                    println!(
-                        "{} 框{}x{}@{},{} → 层级 {} {:?} 耗时 {}ms 错误 {:?}",
-                        class,
-                        frame.2,
-                        frame.3,
-                        frame.0,
-                        frame.1,
-                        levels.len(),
-                        levels.first(),
-                        t0.elapsed().as_millis(),
-                        err
-                    );
+                    if !levels.is_empty() || err.is_some() {
+                        println!(
+                            "{} 框{}x{}@{},{} → 层级 {} {:?} 耗时 {}ms 错误 {:?}",
+                            class,
+                            frame.2,
+                            frame.3,
+                            frame.0,
+                            frame.1,
+                            levels.len(),
+                            levels.first(),
+                            t0.elapsed().as_millis(),
+                            err
+                        );
+                    }
                     seen += 1;
                 }
             }
@@ -281,7 +307,7 @@ mod tests {
     #[test]
     #[ignore = "需要真实桌面 + 一个浏览器窗口"]
     fn web_element_drill_down_reaches_dom() {
-        let Some((uia, cache, walker)) = init_uia() else {
+        let Some((uia, cache, kids_cache)) = init_uia() else {
             panic!("UIA 初始化失败");
         };
         let mut hwnd = unsafe { GetTopWindow(None) }.unwrap_or_default();
@@ -303,8 +329,8 @@ mod tests {
                         for (ix, iy) in [(2, 3), (4, 4), (6, 5), (4, 7)] {
                             let x = frame.0 + frame.2 * ix / 8;
                             let y = frame.1 + frame.3 * iy / 8;
-                            let levels =
-                                levels_at(&uia, &cache, &walker, hwnd.0 as isize, (x, y), frame).unwrap_or_default();
+                            let levels = levels_at(&uia, &cache, &kids_cache, hwnd.0 as isize, (x, y), frame)
+                                .unwrap_or_default();
                             println!(
                                 "{class} [{title}] 点({x},{y}) → 层级 {} 最深 {:?}",
                                 levels.len(),
