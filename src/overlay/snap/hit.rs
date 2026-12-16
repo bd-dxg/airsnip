@@ -9,8 +9,9 @@
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GW_HWNDNEXT, GWL_EXSTYLE, GetClassNameW, GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, IsIconic,
-    IsWindowVisible, WS_EX_TRANSPARENT,
+    GW_HWNDNEXT, GWL_EXSTYLE, GetClassNameW, GetLayeredWindowAttributes, GetTopWindow, GetWindow, GetWindowLongPtrW,
+    GetWindowRect, IsIconic, IsWindowVisible, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, WS_EX_LAYERED,
+    WS_EX_TRANSPARENT,
 };
 
 use super::super::geometry::SelRect;
@@ -55,7 +56,35 @@ fn is_candidate(hwnd: HWND) -> bool {
         }
     }
     // 先便宜的（`GetWindowLongPtrW`），再 DWM 查询，最后才是类名比较
-    !is_click_through(hwnd) && !is_cloaked(hwnd) && !is_desktop(hwnd)
+    !is_click_through(hwnd) && !is_fully_transparent_layered(hwnd) && !is_cloaked(hwnd) && !is_desktop(hwnd)
+}
+
+/// 视觉上完全透明的 `WS_EX_LAYERED` 窗口（alpha = 0，ADR 0037「已知边界」）：用户看不见它，
+/// 吸上去等于高亮一块空气。只在分层 + `LWA_ALPHA` 且 alpha == 0 时排除——`UpdateLayeredWindow`
+/// 提交像素的分层窗口（如 AirSnip 贴图）不是这组属性，保持可吸附；
+/// `alpha` 非 0 的半透明浮层（桌面歌词等）在屏幕上是可见的，也不排。
+/// 查询失败按「不是透明窗口」处理（同 `is_click_through`：宁可多一个候选也别漏真窗口）。
+fn is_fully_transparent_layered(hwnd: HWND) -> bool {
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    if !is_layered_ex_style(ex) {
+        return false;
+    }
+    let mut alpha = 0u8;
+    let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS::default();
+    let ok = unsafe { GetLayeredWindowAttributes(hwnd, None, Some(&mut alpha), Some(&mut flags)) }.is_ok();
+    ok && is_invisible_layered_alpha(flags.0, alpha)
+}
+
+/// 是否带 `WS_EX_LAYERED`（纯函数）。
+fn is_layered_ex_style(ex: isize) -> bool {
+    ex & WS_EX_LAYERED.0 as isize != 0
+}
+
+/// `GetLayeredWindowAttributes` 的 `(flags, alpha)` 是否表示「整窗完全透明」（纯函数）。
+/// 只有设了 `LWA_ALPHA` 时 `alpha` 才有意义（`alpha == 0` 而 flag 未置位 = 该窗口没有 alpha 属性）；
+/// 只设 `LWA_COLORKEY` 的窗口按颜色键抠洞，整体仍可见，不排。
+fn is_invisible_layered_alpha(flags: u32, alpha: u8) -> bool {
+    flags & LWA_ALPHA.0 != 0 && alpha == 0
 }
 
 /// 鼠标穿透层（`WS_EX_TRANSPARENT`）：用户物理上「指」不到它，命中它必然是误判。
@@ -202,6 +231,27 @@ mod tests {
         assert!(!is_transparent_ex_style(0x0809_0000)); // LAYERED|TOOLWINDOW|APPWINDOW
     }
 
+    /// 完全透明的分层窗口不算候选（ADR 0037「已知边界」）：只有 `WS_EX_LAYERED` + `LWA_ALPHA` + alpha = 0
+    /// 才排；普通窗口 / 非透明半透明浮层 / 只设 COLORKEY 的窗口 / 没有 alpha 属性的分层窗口都不排。
+    #[test]
+    fn invisible_layered_window_is_excluded() {
+        // 分层位本身
+        assert!(is_layered_ex_style(WS_EX_LAYERED.0 as isize));
+        assert!(is_layered_ex_style(0x0028_0028)); // Recordly 那组 exstyle（TOPMOST|LAYERED|TRANSPARENT）
+        assert!(!is_layered_ex_style(0x0000_0100)); // 仅 WINDOWEDGE
+        assert!(!is_layered_ex_style(0));
+        // `LWA_ALPHA` 置位且 alpha = 0 才是「看不见」
+        assert!(is_invisible_layered_alpha(LWA_ALPHA.0, 0));
+        assert!(is_invisible_layered_alpha(LWA_ALPHA.0 | LWA_COLORKEY.0, 0)); // ALPHA | COLORKEY
+        // 半透明浮层（游戏叠层 / 桌面歌词）在屏幕上看得见，必须保留
+        assert!(!is_invisible_layered_alpha(LWA_ALPHA.0, 1));
+        assert!(!is_invisible_layered_alpha(LWA_ALPHA.0, 128));
+        assert!(!is_invisible_layered_alpha(LWA_ALPHA.0, 255));
+        // 只设 COLORKEY 的窗口整体可见；没有 `LWA_ALPHA` 时传回的 alpha 是 0，不能被当成透明
+        assert!(!is_invisible_layered_alpha(1, 0));
+        assert!(!is_invisible_layered_alpha(0, 0));
+    }
+
     /// 阴影带里的点不属于窗口（issue #285）：`GetWindowRect` 含光标但 DWM 可见边框不含，
     /// 必须拒绝这一窗继续沿 Z 序找，不能拿一个不含光标的框当候选。
     #[test]
@@ -227,5 +277,72 @@ mod tests {
         assert!(!contains(r, 30, 20));
         assert!(!contains(r, 20, 30));
         assert!(!contains(r, 9, 10));
+    }
+
+    /// 真桌面集成测试（需手动触发）：造一个 `WS_EX_LAYERED` + `SetLayeredWindowAttributes(LWA_ALPHA, 0)`
+    /// 的完全透明顶层窗口，验证 `window_at` 不会命中它（应该继续沿 Z 序落到下层窗口或 None）。
+    /// `alpha = 0` 的窗口在屏幕上本来就看不见（摆在 200,200 起 200x200），不会影响桌面。
+    /// `cargo test -- --ignored --nocapture invisible_layered_window_is_skipped_on_screen`
+    #[test]
+    #[ignore = "需要真实桌面"]
+    fn invisible_layered_window_is_skipped_on_screen() {
+        use windows::Win32::Foundation::{COLORREF, HINSTANCE, LPARAM, LRESULT, WPARAM};
+        use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, GetSystemMetrics, RegisterClassW,
+            SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_SHOWNOACTIVATE,
+            SetLayeredWindowAttributes, ShowWindow, WNDCLASSW, WS_POPUP,
+        };
+        unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            unsafe { DefWindowProcW(hwnd, msg, w, l) }
+        }
+        let hinst: HINSTANCE = unsafe { GetModuleHandleW(None) }.expect("模块句柄").into();
+        let class_name = windows::core::w!("airsnip.alpha0.probe");
+        let wc = WNDCLASSW {
+            style: CS_HREDRAW | CS_VREDRAW,
+            lpfnWndProc: Some(wndproc),
+            hInstance: hinst,
+            lpszClassName: class_name,
+            ..Default::default()
+        };
+        let atom = unsafe { RegisterClassW(&wc) };
+        assert!(atom != 0, "注册窗口类失败");
+        let (x, y, w, h) = (200, 200, 200, 200);
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_LAYERED,
+                class_name,
+                windows::core::w!("airsnip-alpha0"),
+                WS_POPUP,
+                x,
+                y,
+                w,
+                h,
+                None,
+                None,
+                Some(hinst),
+                None,
+            )
+        }
+        .expect("创建透明分层窗口失败");
+        unsafe {
+            SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA).expect("设 alpha=0 失败");
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+        let (ox, oy) = unsafe { (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN)) };
+        let (vw, vh) = unsafe {
+            (
+                GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                GetSystemMetrics(SM_CYVIRTUALSCREEN),
+            )
+        };
+        let got = window_at(HWND::default(), x + w / 2, y + h / 2, (ox, oy), (vw, vh));
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        assert!(
+            got.is_none_or(|(hit, _)| hit != hwnd.0 as isize),
+            "alpha = 0 的透明分层窗口不应被命中：{got:?}"
+        );
     }
 }
