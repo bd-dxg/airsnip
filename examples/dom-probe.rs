@@ -36,7 +36,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 /// 向下最多钻几层。与 `overlay::uia::worker::MAX_DEPTH` 保持一致：
 /// Chromium 到按钮级实测要 14–16 层（`BrowserRootView → … → Document → … → button`）。
 const MAX_DEPTH: usize = 16;
-/// 一次查询最多访问多少个元素（Chromium 的树很大，要能随时停）。
+/// 一次查询最多发起几次跨进程取子元素调用（与 `drill.rs` 同步；按层批量预取后
+/// 一层只需 1 次，不再按元素个数计）。
 const NODE_BUDGET: usize = 400;
 /// 面积并列时最多试几个兄弟分支（见 `dig`：只为避开同尺寸的合成层）。
 const TIE_TRIES: usize = 4;
