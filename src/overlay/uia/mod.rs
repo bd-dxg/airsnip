@@ -6,6 +6,7 @@
 //! 时序：鼠标换窗口 → 先亮整窗候选（立即可用）→ 异步发一次查询 →
 //! 回包到了、且光标还在同一个窗口 → 换成最深一级控件；之后滚轮可上下爬层级。
 
+mod cache;
 mod drill;
 mod geom;
 mod worker;
@@ -69,7 +70,7 @@ impl Uia {
 
     /// 取回包：只有「待回包的那一代 + 那一个窗口」才算数，旧回包直接丢。
     /// 顺便维护熔断表（耗时超过 `SLOW_MS` 的窗口冷却 `BLOCK_FOR`）。
-    pub(super) fn take(&mut self) -> Option<(isize, Vec<worker::Rect4>)> {
+    pub(super) fn take(&mut self) -> Option<(isize, Vec<geom::Rect4>)> {
         // 锁中毒（实践上不会发生，因为锁内只有一次赋值）：把在途标记清掉，
         // 否则控件级会因为一次异常永久静默（`busy()` 恒为真，再也不发请求）。
         let Some(reply) = ({

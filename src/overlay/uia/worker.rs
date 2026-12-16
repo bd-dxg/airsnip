@@ -7,7 +7,8 @@
 //! 为什么必须是独立线程：实测目标进程无响应时 `ElementFromPointBuildCache` **会阻塞 10 秒**
 //! （`docs/uia-probe.md` 第四轮），同步调用覆盖层的 UI 线程等于让鼠标键盘死 10 秒。
 //!
-//! 树遍历算法在 `drill`，这里只管线程、请求通道与 COM 初始化。
+//! 树遍历算法在 `drill`（单层展开 / 候选挑选）与 `cache`（会话内窗口级懒缓存），
+//! 这里只管线程、请求通道与 COM 初始化。
 
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
@@ -23,9 +24,9 @@ use windows::Win32::UI::Accessibility::{
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use super::super::wndproc::WM_SNAP_RESULT;
+use super::cache::{self, SessionCache};
 use super::debug;
-pub(super) use super::drill::levels_at;
-pub(super) use super::geom::Rect4;
+use super::geom::Rect4;
 
 /// 一次查询请求。
 pub(super) struct Request {
@@ -109,10 +110,18 @@ fn run(rx: Receiver<Request>, overlay: HWND, replies: Arc<Mutex<Option<Reply>>>)
         )
     };
 
+    let mut session = SessionCache::default();
     while let Ok(req) = rx.recv() {
         let t0 = Instant::now();
-        let (levels, error, timed_out) = match levels_at(&uia, &cache, &kids_cache, req.hwnd, (req.x, req.y), req.frame)
-        {
+        let (levels, error, timed_out) = match cache::levels_at(
+            &uia,
+            &cache,
+            &kids_cache,
+            &mut session,
+            req.hwnd,
+            (req.x, req.y),
+            req.frame,
+        ) {
             Ok(levels) => (levels, None, false),
             Err(e) => (Vec::new(), Some(e.message), e.timed_out),
         };
@@ -250,6 +259,7 @@ mod tests {
         let Some((uia, cache, kids_cache)) = init_uia() else {
             panic!("UIA 初始化失败");
         };
+        let mut session = SessionCache::default();
         let mut hwnd = unsafe { GetTopWindow(None) }.unwrap_or_default();
         let mut seen = 0;
         while !hwnd.is_invalid() {
@@ -260,10 +270,11 @@ mod tests {
                     && frame.3 > 40
                 {
                     let t0 = Instant::now();
-                    let result = levels_at(
+                    let result = cache::levels_at(
                         &uia,
                         &cache,
                         &kids_cache,
+                        &mut session,
                         hwnd.0 as isize,
                         (frame.0 + frame.2 / 2, frame.1 + frame.3 / 2),
                         frame,
@@ -310,6 +321,7 @@ mod tests {
         let Some((uia, cache, kids_cache)) = init_uia() else {
             panic!("UIA 初始化失败");
         };
+        let mut session = SessionCache::default();
         let mut hwnd = unsafe { GetTopWindow(None) }.unwrap_or_default();
         let mut best = 0usize;
         while !hwnd.is_invalid() {
@@ -329,11 +341,21 @@ mod tests {
                         for (ix, iy) in [(2, 3), (4, 4), (6, 5), (4, 7)] {
                             let x = frame.0 + frame.2 * ix / 8;
                             let y = frame.1 + frame.3 * iy / 8;
-                            let levels = levels_at(&uia, &cache, &kids_cache, hwnd.0 as isize, (x, y), frame)
-                                .unwrap_or_default();
+                            let t0 = Instant::now();
+                            let levels = cache::levels_at(
+                                &uia,
+                                &cache,
+                                &kids_cache,
+                                &mut session,
+                                hwnd.0 as isize,
+                                (x, y),
+                                frame,
+                            )
+                            .unwrap_or_default();
                             println!(
-                                "{class} [{title}] 点({x},{y}) → 层级 {} 最深 {:?}",
+                                "{class} [{title}] 点({x},{y}) → 层级 {} 耗时 {}ms 最深 {:?}",
                                 levels.len(),
+                                t0.elapsed().as_millis(),
                                 levels.first()
                             );
                             best = best.max(levels.len());
