@@ -100,3 +100,10 @@ issue 把方案分成两级：一级整窗矩形吸附（成本低），二级�
   （DWM 查询失败 → 直接不吸）；只吸顶层窗口，文档式程序的子面板（如浏览器标签栏）仍是整窗。
 - 已知边界（issue #225 遗留）：只排除了 `WS_EX_TRANSPARENT`，**alpha = 0 的 `WS_EX_LAYERED` 窗口仍会被吸附**
   （同样「视觉上不存在」但不带穿透位）。需要时再按 `GetLayeredWindowAttributes` 的 alpha 补，本批不做。
+  > 补做（issue #286 Phase 4）：`snap/hit` 增加 `is_fully_transparent_layered`——仅当
+  > `WS_EX_LAYERED` + `GetLayeredWindowAttributes` 返回 `LWA_ALPHA` 置位且 `alpha == 0` 时排除。
+  > `UpdateLayeredWindow` 提交像素的分层窗口（AirSnip 贴图）不走这组属性，仍可吸附；
+  > `alpha` 非 0 的半透明浮层与只设 `LWA_COLORKEY` 的窗口也保留。真机单测
+  > `invisible_layered_window_is_skipped_on_screen` 造了一个 alpha = 0 的顶层窗口验证不命中。
+  > 仍不做「`WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` 一律排除」——会误伤工具浮窗（issue #286 提的
+  > 常见辅助浮层过滤没有可复现样例，按 Phase 4 结论跳过）。
