@@ -78,7 +78,23 @@ Chromium **收到第一次 UIA 请求才建无障碍树**（正好是 issue 说�
 这个 bug **只有真机反馈才能发现**：探针（`examples/dom-probe.rs`）的 `dig` 只做 `clip`
 不比较窗口尺寸，所以探针一直能钻到底，看不出这个分支的存在。
 
-### 4. 不做的
+### 4. 按层批量预取（issue #286 Phase 2 修订）
+
+每展开一个节点改用 `BuildUpdatedCache(Element | Children)` + `ControlViewCondition`，
+一次跨进程调用取回整层子元素（`GetCachedChildren`），取代逐兄弟
+`GetNextSiblingElementBuildCache`（每个兄弟一次跨进程调用）。
+
+- `NODE_BUDGET` 从「元素个数」改成「跨进程调用次数」：单层已一次取回，
+  逐元素读缓存属性是本地开销，旧口径会在兄弟很多的容器上提前截断，回到 issue #286 的诉求。
+- 并列分支探测选中的子元素时会把它的子元素留给下一层复用（不再重复跳进程）；
+  探测超时错误上抛、不当作「没子元素」。
+- 实测（Edge / LINUX DO，4 个采样点，同进程新旧对比）：新版 32–47ms vs 旧版 47–88ms，
+  层级数与每层矩形**完全一致**；Chrome 首次建树从 159–219ms 降到 ~37ms。
+  `examples/dom-probe` 同步改成新路径。
+- 坑：没有子元素时 `GetCachedChildren` 返回空指针，windows-rs 表现为 `code == 0` 的
+  `Err`（不是 `Ok(空数组)`），必须当空列表处理。
+
+### 5. 不做的
 
 - **不新增设置开关**：`control_snap` 已默认开、六个老程序天天在用，为浏览器另开一个
   开关只会多一层要在四门语言里解释的东西。默认开 + 直接生效。
