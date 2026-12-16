@@ -42,6 +42,17 @@ const NODE_BUDGET: usize = 400;
 /// 面积并列时最多试几个兄弟分支（见 `dig`：只为避开同尺寸的合成层）。
 const TIE_TRIES: usize = 4;
 
+/// 标题栏并集与 `TITLEBAR_CONTROL_TYPE` 直接复用生产代码（issue #288）：bin crate 没有 lib 目标
+/// 可供 example 引用，所以用 `#[path]` 把同一份文件拉进来——不再像以前那样手抄一份、靠注释
+/// 要求两边同步（issue #269 曾因此给过假绿灯）。
+#[path = "../src/overlay/uia/titlebar.rs"]
+mod titlebar;
+use titlebar::{TITLEBAR_CONTROL_TYPE, titlebar_union};
+
+fn info_rect(el: &IUIAutomationElement) -> Option<(i32, i32, i32, i32)> {
+    info_of(el).map(|i| i.rect)
+}
+
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let dump = args.iter().any(|a| a == "--dump");
@@ -151,9 +162,17 @@ fn dig(
         if cands.is_empty() {
             break;
         }
-        let Some((child, info, kids)) = pick(kids_cache, cands, &mut budget) else {
+        let Some((child, mut info, kids)) = pick(kids_cache, cands, &mut budget) else {
             break;
         };
+        // 标题栏（issue #288，与 `overlay::uia::cache::child_at` 同步）：Win11 标题栏矩形
+        // 不含左上角系统图标（图标是独立子元素、矩形在容器之外），取该层时与直接子元素
+        // 求并集回到完整宽度。
+        if info.ct == TITLEBAR_CONTROL_TYPE
+            && let Some(ks) = &kids
+        {
+            info.rect = titlebar_union(info.rect, ks.iter().filter_map(info_rect), frame);
+        }
         let Some(clipped) = clip(info.rect, frame) else {
             break;
         };

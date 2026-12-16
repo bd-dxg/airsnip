@@ -15,8 +15,8 @@ use windows::Win32::UI::Accessibility::{IUIAutomation, IUIAutomationCacheRequest
 
 use super::debug;
 use super::drill::{
-    DrillError, MAX_DEPTH, NODE_BUDGET, cached_children, from_error, is_offscreen, keep_candidate, pick_candidate,
-    rect_of,
+    DrillError, MAX_DEPTH, NODE_BUDGET, TITLEBAR_CONTROL_TYPE, cached_children, control_type, from_error, is_offscreen,
+    keep_candidate, pick_candidate, rect_of, titlebar_union,
 };
 use super::geom;
 use super::geom::Rect4;
@@ -30,6 +30,7 @@ struct Node {
     el: IUIAutomationElement,
     rect: Option<Rect4>,
     offscreen: bool,
+    control_type: i32,
     /// `None` = 还没展开（懒）；`Some` 空 = 已确认没有子元素。
     children: Option<Vec<usize>>,
 }
@@ -142,11 +143,13 @@ fn build_tree(uia: &IUIAutomation, cache: &IUIAutomationCacheRequest, hwnd: isiz
     };
     let rect = rect_of(&root);
     let offscreen = is_offscreen(&root);
+    let ct = control_type(&root);
     Ok(WindowTree {
         nodes: vec![Node {
             el: root,
             rect,
             offscreen,
+            control_type: ct,
             children: None,
         }],
     })
@@ -163,7 +166,7 @@ fn query_tree(
     let mut cur = 0usize;
     let mut budget = NODE_BUDGET;
     for _ in 0..MAX_DEPTH {
-        let Some((child, rect)) = child_at(tree, kids_cache, cur, point, &mut budget)? else {
+        let Some((child, rect)) = child_at(tree, kids_cache, cur, point, &mut budget, frame)? else {
             break;
         };
         let Some(c) = geom::clip(rect, frame) else {
@@ -184,6 +187,7 @@ fn child_at(
     parent: usize,
     point: (i32, i32),
     budget: &mut usize,
+    frame: Rect4,
 ) -> Result<Option<(usize, Rect4)>, DrillError> {
     let children = ensure_children(tree, parent, kids_cache, budget)?;
     if children.is_empty() {
@@ -203,7 +207,19 @@ fn child_at(
     let Some(rect) = rects[picked] else {
         return Ok(None);
     };
-    Ok(Some((children[picked], rect)))
+    let idx = children[picked];
+    // 标题栏（issue #288）：Win11 给的矩形不含左上角系统图标，图标是独立子元素、
+    // 矩形在容器之外。光标停在标题栏拖拽区时下钻就停在它上，候选左边缘会切在图标右侧。
+    // 取该层时与直接子元素（图标 + 最小化 / 最大化 / 关闭）求并集回到完整宽度。
+    // `pick_candidate` 的 can_drill 刚探测过、子元素已在缓存里，这里 `ensure_children`
+    // 只是取回已缓存的 id（内存命中，不扣跨进程预算）。
+    let rect = if tree.nodes[idx].control_type == TITLEBAR_CONTROL_TYPE {
+        let kids = ensure_children(tree, idx, kids_cache, budget)?;
+        titlebar_union(rect, kids.into_iter().filter_map(|k| tree.nodes[k].rect), frame)
+    } else {
+        rect
+    };
+    Ok(Some((idx, rect)))
 }
 
 /// 懒展开：还没取过子元素就跨进程取一次并记进树；取过直接复用。
@@ -226,11 +242,13 @@ fn ensure_children(
     for k in kids {
         let rect = rect_of(&k);
         let offscreen = is_offscreen(&k);
+        let ct = control_type(&k);
         ids.push(tree.nodes.len());
         tree.nodes.push(Node {
             el: k,
             rect,
             offscreen,
+            control_type: ct,
             children: None,
         });
     }

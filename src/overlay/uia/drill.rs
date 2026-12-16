@@ -5,9 +5,10 @@
 //! **不在这里做任何 COM 初始化**——`IUIAutomation` 等对象由调用方（`worker` 线程）持有，
 //! 这里只跑纯遍历逻辑，所以是同步的、可单测的（除 COM 元素本身）。
 //!
-//! 改这里的共用逻辑时要同步改 `examples/dom-probe.rs` 的 `dig`：探针靠复制这段逻辑来复现
-//! 真实行为（它量的是**无缓存**单次路径，与 `cache.rs` 的 `query_tree` 同语义），两边不同步时
-//! 探针会给出**假绿灯**（issue #269 就是这么漏掉 Edge 问题的）。
+//! 改这里的共用逻辑时要同步改 `examples/dom-probe.rs` 的 `dig`（`titlebar.rs` 除外，它是被
+//! `#[path]` 直接包含的同一份文件）：探针靠复制这段逻辑来复现真实行为（它量的是**无缓存**
+//! 单次路径，与 `cache.rs` 的 `query_tree` 同语义），两边不同步时探针会给出**假绿灯**
+//! （issue #269 就是这么漏掉 Edge 问题的）。
 
 use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::Accessibility::{IUIAutomationCacheRequest, IUIAutomationElement, UIA_E_TIMEOUT};
@@ -114,6 +115,10 @@ pub(super) fn pick_candidate(
     Ok(tied.first().copied())
 }
 
+/// 标题栏矩形并集（issue #288）拆到 `titlebar`：`examples/dom-probe.rs` 用 `#[path]` 直接
+/// 包含同一份文件，不再靠两边手动同步。
+pub(super) use super::titlebar::{TITLEBAR_CONTROL_TYPE, titlebar_union};
+
 fn area((_, _, w, h): Rect4) -> i64 {
     w as i64 * h as i64
 }
@@ -123,6 +128,13 @@ pub(super) fn rect_of(el: &IUIAutomationElement) -> Option<Rect4> {
         let rc: RECT = el.CachedBoundingRectangle().ok()?;
         Some((rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top))
     }
+}
+
+/// 缓存属性里查 `ControlType`：查询失败返回 `-1`（不会等于任何真实控件类型）。
+/// `UIA_ControlTypePropertyId` 的枚举值均为正整数（如 `TitleBar` = 50037），
+/// 所以 `-1` 不会和自定义控件类型撞车，只会落进「不是标题栏」的普通分支。
+pub(super) fn control_type(el: &IUIAutomationElement) -> i32 {
+    unsafe { el.CachedControlType().map(|t| t.0).unwrap_or(-1) }
 }
 
 /// 缓存属性里查 `IsOffscreen`：查询失败（provider 不支持 / 未缓存）当作可见。

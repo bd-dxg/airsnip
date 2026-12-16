@@ -9,6 +9,7 @@
 mod cache;
 mod drill;
 mod geom;
+mod titlebar;
 mod worker;
 
 use std::time::{Duration, Instant};
