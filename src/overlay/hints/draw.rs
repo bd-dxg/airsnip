@@ -59,6 +59,17 @@ pub(in crate::overlay) fn place_panel(size: (i32, i32), vh: i32, ui: Ui) -> SelR
     }
 }
 
+/// 贴图编辑模式（issue #302 / ADR 0063）面板落点：锚在贴图内容左下角，并钳回编辑窗口内。
+/// 编辑窗口只包住「贴图 + 工具栏」：贴图比工具栏窄时内容左侧还有余量，
+/// 面板比内容宽就借这份余量向右铺；仍放不下则左移贴住窗口左缘，优先不压到下方工具栏。
+pub(in crate::overlay) fn place_panel_in(size: (i32, i32), content: SelRect, vw: i32, vh: i32, ui: Ui) -> SelRect {
+    let (w, h) = size;
+    let m = margin_px(ui);
+    let x = (content.x + m).min((vw - m - w).max(m));
+    let y = (content.y + content.h - m - h).clamp(m, (vh - m - h).max(m));
+    SelRect { x, y, w, h }
+}
+
 /// 面板尺寸：两列文字 + 内边距，再留 2px 给描边。
 pub(in crate::overlay) fn panel_size(rows: &[(String, &'static str)], ui: Ui) -> Option<(i32, i32)> {
     if rows.is_empty() {
@@ -149,6 +160,48 @@ mod tests {
         assert!(DESC_FONT_BASE >= 16.0, "说明 {DESC_FONT_BASE} 偏小");
     }
 
+    /// 贴图编辑提示（issue #302）锚在贴图内容左下角；面板比内容宽时向右借窗口余量，
+    /// 但必须完整留在编辑窗口内。
+    #[test]
+    fn pin_edit_panel_sits_in_content_bottom_left() {
+        let ui = Ui::from_dpi(96);
+        let m = margin_px(ui);
+        let (vw, vh) = (700, 420);
+        let content = SelRect {
+            x: 275,
+            y: 4,
+            w: 150,
+            h: 300,
+        };
+        let size = (240, 100);
+        let r = place_panel_in(size, content, vw, vh, ui);
+        assert_eq!(r.x, content.x + m, "应贴内容左缘：{r:?}");
+        assert_eq!(r.y + r.h, content.y + content.h - m, "应贴内容底缘：{r:?}");
+        assert!(r.x >= 0 && r.x + r.w <= vw && r.y >= 0 && r.y + r.h <= vh);
+
+        // 面板比内容宽：借窗口右侧余量，允许越过内容右边界，但不能越出窗口
+        let wide = place_panel_in((420, 100), content, vw, vh, ui);
+        assert!(wide.x + wide.w <= vw - m, "不得越出窗口：{wide:?}");
+        assert!(wide.y >= 0 && wide.y + wide.h <= vh, "不得越出窗口：{wide:?}");
+    }
+
+    /// 面板比内容还高（极矮的贴图）：仍完整留在窗口内，不把首行推出可见区。
+    #[test]
+    fn pin_edit_panel_clamps_into_window_when_content_is_short() {
+        let ui = Ui::from_scale(2.0);
+        let m = margin_px(ui);
+        let (vw, vh) = (900, 500);
+        let content = SelRect {
+            x: 100,
+            y: 8,
+            w: 60,
+            h: 40,
+        };
+        let r = place_panel_in((400, 200), content, vw, vh, ui);
+        assert!(r.x >= m && r.x + r.w <= vw - m, "横向越界：{r:?}");
+        assert!(r.y >= m && r.y + r.h <= vh - m, "纵向越界：{r:?}");
+    }
+
     /// 固定落在左下角、贴左侧、完整在屏幕内。
     #[test]
     fn panel_sits_bottom_left_inside_screen() {
@@ -200,7 +253,9 @@ mod tests {
                 let desc = FontSpec::new(ui.f(DESC_FONT_BASE));
                 let mut key_w = 0.0f32;
                 let mut desc_w = 0.0f32;
-                for k in ["Esc", "Shift+F1", "ホイール"] {
+                // 普通截图首屏行 + 贴图编辑行（issue #302）都要过宽度上限
+                let pin_key = i18n::text(lang, Key::Overlay(OverlayKey::HintPinSaveKey));
+                for k in ["Esc", "Shift+F1", "ホイール", pin_key] {
                     key_w = key_w.max(dwrite::measure(k, &key).0);
                 }
                 for k in [
@@ -209,6 +264,9 @@ mod tests {
                     OverlayKey::HintWheelLevel,
                     OverlayKey::HintRecapture,
                     OverlayKey::HintExit,
+                    OverlayKey::HintPinSave,
+                    OverlayKey::TipUndo,
+                    OverlayKey::HintPinCancel,
                 ] {
                     desc_w = desc_w.max(dwrite::measure(i18n::text(lang, Key::Overlay(k)), &desc).0);
                 }

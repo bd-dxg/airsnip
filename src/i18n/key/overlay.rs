@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! 覆盖层与贴图文案键（`tip.*` / `overlay.*` / `pin.*` / `error.*`，49 条）。
+//! 覆盖层与贴图文案键（`tip.*` / `overlay.*` / `pin.*` / `error.*`，52 条）。
 
 keys!(
     OverlayKey,
@@ -78,6 +78,12 @@ keys!(
         HintRecapture,
         /// 退出键的说明。
         HintExit,
+        /// 贴图编辑提示的保存行键名（issue #302）。
+        HintPinSaveKey,
+        /// 贴图编辑提示：保存到贴图（issue #302）。
+        HintPinSave,
+        /// 贴图编辑提示：取消编辑（issue #302）。
+        HintPinCancel,
 
         // ── 覆盖层轻提示（overlay.toast.*）──
         /// 快速保存成功（`{name}`）。
