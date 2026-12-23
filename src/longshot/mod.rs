@@ -37,6 +37,7 @@ fn main_owner() -> Option<windows::Win32::Foundation::HWND> {
 /// 长截图主流程：创建执行窗口阻塞运行，完成后复制到剪贴板并保存。
 /// 保存目标：用户点过「另存为」则写到所选路径；否则自动存到默认目录（PNG）。
 /// 两种情况都会复制到剪贴板（OUT-1）。
+/// 用户点「贴图」（或按贴图键）：只把拼接结果交给主窗口贴图，不复制不落盘（issue #303）。
 pub fn run(
     x: i32,
     y: i32,
@@ -47,11 +48,18 @@ pub fn run(
     palette: &'static crate::theme::Palette,
     ui_scale: crate::settings::UiScale,
     save: crate::settings::SavePrefs,
+    pin_key: u32,
 ) {
-    let Some(outcome) = window::run(x, y, w, h, hinstance, max_height, palette, ui_scale, save) else {
+    let Some(outcome) = window::run(x, y, w, h, hinstance, max_height, palette, ui_scale, save, pin_key) else {
         return; // 取消或失败（窗口内已提示）
     };
-    let window::Outcome { pixmap, save_as } = outcome;
+    let window::Outcome { pixmap, save_as, pin } = outcome;
+    // 贴图：定位按视口原位置（屏幕坐标，贴图位置设“屏幕中间”时由 place 忽略）。
+    // 主窗口不在（退出中）时不静默丢掉：落到下面的复制 + 保存路径。
+    if pin && let Some(main) = main_owner() {
+        crate::pin::send_to_main(&pixmap, main, (x, y));
+        return;
+    }
     // 输出：复制 + 保存（与普通截图 Enter / Ctrl+S 行为一致，OUT-1/OUT-2）
     // 错误文案与覆盖层共用（`OverlayKey::OutputCopyFailed` / `OutputSaveFailed`），
     // 同一件事不维护两份译文。

@@ -4,8 +4,7 @@
 
 use std::sync::Mutex;
 
-use windows::Win32::Foundation::{GlobalFree, HWND, LPARAM, WPARAM};
-use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     KillTimer, MB_ICONERROR, MB_OK, PostMessageW, SetTimer, WM_APP, WM_CLOSE,
 };
@@ -47,50 +46,16 @@ impl super::super::Overlay {
     }
 
     /// PIN-1：F3 / 工具栏贴图按钮 → 选区（含标注）跨线程交给主窗口贴图，并关闭覆盖层。
-    /// 载荷：GlobalAlloc[u32 w][u32 h][RGBA]，主窗口创建贴图窗口后释放（app/mod.rs WM_PIN_FROM_EDITOR）。
+    /// 载荷：GlobalAlloc[u32 w][u32 h][i32 x][i32 y][RGBA]，主窗口创建贴图窗口后释放。
     pub(in crate::overlay) fn on_pin(&mut self) {
         if let Some(sel) = self.selection
             && let Some(cropped) = self.baked_selection(sel)
         {
-            let (w, h) = (cropped.width(), cropped.height());
-            let px_total = w as usize * h as usize * 4;
-            unsafe {
-                // 载荷头：u32 w + u32 h + i32 x + i32 y（选区在屏幕上的位置，PIN 定位用）
-                let Ok(hg) = GlobalAlloc(GMEM_MOVEABLE, 16 + px_total) else {
-                    // 分配失败：提示并保留覆盖层（用户可重按 F3 重试，审查 P2-1）
-                    crate::app::message_box(
-                        None,
-                        crate::i18n::OverlayKey::OutputPinAllocFailed.text(),
-                        MB_OK | MB_ICONERROR,
-                    );
-                    return;
-                };
-                let ptr = GlobalLock(hg);
-                if ptr.is_null() {
-                    let _ = GlobalFree(Some(hg));
-                    crate::app::message_box(
-                        None,
-                        crate::i18n::OverlayKey::OutputPinLockFailed.text(),
-                        MB_OK | MB_ICONERROR,
-                    );
-                    return;
-                }
-                let hp = ptr as *mut u32;
-                *hp = w;
-                *hp.add(1) = h;
-                let sp = hp.add(2) as *mut i32;
-                // 选区在屏幕上的位置（PIN 定位用，issue #152：必须含虚拟屏原点）
-                let (sx, sy) = to_screen(sel, self.capture.origin_x, self.capture.origin_y);
-                *sp = sx;
-                *sp.add(1) = sy;
-                std::ptr::copy_nonoverlapping(cropped.data().as_ptr(), (ptr as *mut u8).add(16), px_total);
-                let _ = GlobalUnlock(hg);
-                let _ = PostMessageW(
-                    Some(self.main_hwnd),
-                    crate::app::WM_PIN_FROM_EDITOR,
-                    WPARAM(hg.0 as usize),
-                    LPARAM(0),
-                );
+            // 选区在屏幕上的位置（PIN 定位用，issue #152：必须含虚拟屏原点）
+            let (sx, sy) = to_screen(sel, self.capture.origin_x, self.capture.origin_y);
+            // 分配失败：提示并保留覆盖层（用户可重按 F3 重试，审查 P2-1）
+            if !crate::pin::send_to_main(&cropped, self.main_hwnd, (sx, sy)) {
+                return;
             }
         }
         // 与复制/保存一致：贴图即完成，关闭覆盖层

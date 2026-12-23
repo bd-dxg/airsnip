@@ -4,7 +4,7 @@
 pub(in crate::i18n) fn longshot(k: crate::i18n::LongshotKey) -> &'static str {
     use crate::i18n::LongshotKey::*;
     match k {
-        // 最窄の状態バー（470px）は文字に 330px しか使えないので、短い言い回しにする。
+        // 最窄の状態バー（500px）は文字に 330px しか使えないので、短い言い回しにする。
         BarIdle => "スクロール · Enter で完了 · Ctrl+S で保存",
         BarTipUndo => "元に戻す",
         BarTipSaveAs => "名前を付けて保存",

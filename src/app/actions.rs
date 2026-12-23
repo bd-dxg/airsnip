@@ -80,6 +80,7 @@ impl App {
         };
         // 长截图完成后也要弹同一个对话框（「另存为」入口）
         let longshot_save = opts.save.clone();
+        let pin_key = self.config.hotkey.pin_key;
         let ui_scale = opts.ui_scale;
         let palette = opts.palette;
         std::thread::spawn(move || {
@@ -90,7 +91,18 @@ impl App {
                     let result = crate::overlay::run(screen, opts, hinstance, main_hwnd);
                     // M4：工具栏长截图按钮 / 长截图键返回视口选区，进入长截图拼接。
                     if let crate::overlay::OverlayResult::Viewport((x, y, w, h)) = result {
-                        crate::longshot::run(x, y, w, h, hinstance, max_height, palette, ui_scale, longshot_save);
+                        crate::longshot::run(
+                            x,
+                            y,
+                            w,
+                            h,
+                            hinstance,
+                            max_height,
+                            palette,
+                            ui_scale,
+                            longshot_save,
+                            pin_key,
+                        );
                     }
                 }
                 Err(e) => message_box(

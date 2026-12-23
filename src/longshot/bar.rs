@@ -2,7 +2,7 @@
 //! 长截图状态条绘制（M4）：与截图工具栏同风格 —— tiny-skia 圆角矩形 + 主题调色板 +
 //! DirectWrite 文字。分层窗口提交（见 `window`）。
 //!
-//! 布局：[进度文字 ......] [撤销] [完成] [取消]
+//! 布局：[进度文字 ......] [撤销] [另存为] [贴图] [完成] [取消]
 //! 尺寸基准为 100% DPI，经 `Ui` 按显示器 DPI 缩放（CAP-5）。
 
 use tiny_skia::{Pixmap, Transform};
@@ -20,8 +20,8 @@ use super::session::Hint;
 
 /// 状态条高度基准值（物理像素）。
 const BAR_H_BASE: f32 = 40.0;
-/// 状态条最小宽度基准值（四个按钮 + 一行完整提示文字）。
-const BAR_MIN_W_BASE: f32 = 470.0;
+/// 状态条最小宽度基准值（五个按钮 + 一行完整提示文字）。
+const BAR_MIN_W_BASE: f32 = 500.0;
 /// 状态条最大宽度基准值。
 const BAR_MAX_W_BASE: f32 = 760.0;
 /// 按钮边长基准值。
@@ -42,6 +42,8 @@ pub enum Button {
     Undo,
     /// 另存为（弹出系统对话框，自选路径与格式）。
     SaveAs,
+    /// 贴图（把已拼接的结果贴到屏幕上，不落盘；与覆盖层贴选区同一语义）。
+    Pin,
     /// 完成。
     Done,
     /// 取消。
@@ -50,19 +52,24 @@ pub enum Button {
 
 impl Button {
     /// 全部按钮（气泡缓冲区按最长文案预留尺寸用）。
-    pub(super) const ALL: [Button; 4] = [Button::Undo, Button::SaveAs, Button::Done, Button::Cancel];
+    pub(super) const ALL: [Button; 5] = [Button::Undo, Button::SaveAs, Button::Pin, Button::Done, Button::Cancel];
 
     /// 悬浮提示文案「名称 · 快捷键」，与普通截图工具栏的气泡同格式（EDT-10）。
-    /// 快捷键是执行窗口注册的**硬编码**全局热键（见 `window::register_hotkeys`），
-    /// 改键时两处要一起改，否则气泡会谎报。
-    pub(super) fn tip_text(self) -> String {
+    /// Enter/Esc/Ctrl+Z/Ctrl+S 是执行窗口注册的**硬编码**全局热键（见 `window::register_hotkeys`），
+    /// 改键时两处要一起改，否则气泡会谎报；贴图键跟配置的 `pin_key`（默认 F3）。
+    pub(super) fn tip_text(self, pin_key: u32) -> String {
         let (label, key) = match self {
-            Button::Undo => (L::BarTipUndo.text(), "Ctrl+Z"),
-            Button::SaveAs => (L::BarTipSaveAs.text(), "Ctrl+S"),
+            Button::Undo => (L::BarTipUndo.text(), "Ctrl+Z".to_string()),
+            Button::SaveAs => (L::BarTipSaveAs.text(), "Ctrl+S".to_string()),
+            // 文案复用覆盖层贴图按钮的提示（“贴图”），不另写一份译文
+            Button::Pin => (
+                crate::i18n::OverlayKey::TipPin.text(),
+                crate::settings::hotkey::vk_name(pin_key),
+            ),
             // 图标统一成复制（见 `render`）：文案里说明“复制 + 落盘 + 结束”，
             // 否则容易被读成“只复制不结束”（与普通截图的复制按钮不同，那个才是只复制）
-            Button::Done => (L::BarTipDone.text(), "Enter"),
-            Button::Cancel => (L::BarTipCancel.text(), "Esc"),
+            Button::Done => (L::BarTipDone.text(), "Enter".to_string()),
+            Button::Cancel => (L::BarTipCancel.text(), "Esc".to_string()),
         };
         format!("{label} · {key}")
     }
@@ -137,10 +144,11 @@ pub fn layout(vp_x: i32, vp_w: u32, vp_y: i32, vp_h: u32, screen_h: i32, ui: Ui)
     } else {
         (vp_y - bar_h - margin).max(0)
     };
-    // 按钮从右往左排：取消、完成、另存为、撤销（命中区高度用整条高，点偏上下也能命中）
+    // 按钮从右往左排：取消、完成、贴图、另存为、撤销（命中区高度用整条高，点偏上下也能命中）。
+    // 顺序直接取 `Button::ALL` 的反向，加按钮时不用改两处。
     let mut hits = Vec::new();
     let mut bx = bar_w - pad - btn;
-    for b in [Button::Cancel, Button::Done, Button::SaveAs, Button::Undo] {
+    for b in Button::ALL.into_iter().rev() {
         hits.push((
             SelRect {
                 x: bx,
@@ -198,6 +206,7 @@ pub fn render(pixmap: &mut Pixmap, bar: &Bar, state: &State, p: &Palette) {
         let (glyph, color) = match button {
             Button::Undo => (Icon::Undo, if state.can_undo { p.icon } else { p.icon_dim }),
             Button::SaveAs => (Icon::Save, p.icon),
+            Button::Pin => (Icon::Pin, p.icon),
             // 与普通截图工具栏的文件组统一：「完成」= 复制到剪贴板 + 保存，用复制图标
             // （✓ 只能表达“结束”，看不出结果去了剪贴板）
             Button::Done => (Icon::Copy, p.icon),
@@ -290,11 +299,12 @@ mod tests {
         let (bar_h, btn, pad, gap) = (ui.px(BAR_H_BASE), ui.px(BTN_BASE), ui.px(PAD_BASE), ui.px(4.0));
         let cy = bar_h / 2; // 客户区坐标（窗口 = 状态条矩形）
         let at = |i: i32| bar.rect.w - pad - i * (btn + gap) - btn / 2;
-        // 右侧四个按钮：取消在最右，向左依次完成、另存为、撤销
+        // 右侧五个按钮：取消在最右，向左依次完成、贴图、另存为、撤销
         assert_eq!(bar.hit(at(0), cy), Some(Button::Cancel));
         assert_eq!(bar.hit(at(1), cy), Some(Button::Done));
-        assert_eq!(bar.hit(at(2), cy), Some(Button::SaveAs));
-        assert_eq!(bar.hit(at(3), cy), Some(Button::Undo));
+        assert_eq!(bar.hit(at(2), cy), Some(Button::Pin));
+        assert_eq!(bar.hit(at(3), cy), Some(Button::SaveAs));
+        assert_eq!(bar.hit(at(4), cy), Some(Button::Undo));
         // 左侧空白（原模式按钮位置）无命中
         assert_eq!(bar.hit(pad + btn / 2, cy), None);
         // 中间空白无命中
@@ -365,15 +375,20 @@ mod tests {
         );
     }
 
-    /// 气泡文案：四个按钮都有「名称 · 快捷键」（与普通截图工具栏同格式）。
+    /// 气泡文案：五个按钮都有「名称 · 快捷键」（与普通截图工具栏同格式）。
     #[test]
     fn every_button_has_tip_text() {
         for b in Button::ALL {
-            let t = b.tip_text();
+            let t = b.tip_text(0x72);
             assert!(t.contains(" · "), "{b:?} 的提示应带快捷键：{t}");
         }
         // 文案走语言表，断言取同一个来源，不写死某一种语言的句子
-        assert_eq!(Button::Done.tip_text(), format!("{} · Enter", L::BarTipDone.text()));
+        assert_eq!(Button::Done.tip_text(0x72), format!("{} · Enter", L::BarTipDone.text()));
+        // 贴图键跟配置走：换成 F4 时气泡也得跟着显示 F4，不能写死 F3
+        assert_eq!(
+            Button::Pin.tip_text(0x73),
+            format!("{} · F4", crate::i18n::OverlayKey::TipPin.text())
+        );
     }
 
     /// 高 DPI 下状态条整体放大，按钮命中区同步（CAP-5）。
