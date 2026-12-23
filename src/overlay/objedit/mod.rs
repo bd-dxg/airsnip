@@ -6,6 +6,7 @@
 //! `frame` 是包围框与控制柄绘制。几何变换复用 `editor::transform`（纯几何，可单测）；
 //! 命中优先级（对象手柄 > 曲线控制柄 > 选区手柄 > 对象）见 `interaction`。
 
+mod copy;
 mod drag;
 mod drag_water;
 mod frame;

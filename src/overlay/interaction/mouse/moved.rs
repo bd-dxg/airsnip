@@ -20,6 +20,14 @@ impl crate::overlay::Overlay {
         self.take_snap_drag(x, y);
         // Shift 约束（EDT-1/EDT-2/EDT-7）：新建与二次编辑共用同一状态
         let shift = crate::overlay::wndproc::shift_down();
+        // Ctrl 按下后拖出阈值：克隆副本并跟着鼠标走（ADR 0062）
+        if let Some(p) = self.pending_copy {
+            if beyond_slop((p.x, p.y), (x, y)) {
+                self.pending_copy = None;
+                self.begin_copy_drag(p, x, y, shift);
+            }
+            return;
+        }
         // 对象内部按下后拖出阈值：转为绘制新标注（ADR 0023）
         if let Some(p) = self.pending_click {
             if beyond_slop((p.x, p.y), (x, y)) {

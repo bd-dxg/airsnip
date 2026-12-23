@@ -44,6 +44,11 @@ pub(super) fn on_keydown(overlay: &mut Overlay, hwnd: HWND, wparam: WPARAM) -> L
     if vk != 0x1B {
         overlay.clear_cancel_arm();
     }
+    // Ctrl 按下即时刷新光标（ADR 0062）：悬停在可复制对象上不必移动鼠标就能看到复制光标
+    if matches!(vk, 0x11 | 0xA2 | 0xA3) {
+        overlay.apply_cursor_now(hwnd);
+        return LRESULT(0);
+    }
     // 取色态（issue #255 / ADR 0055）：只拦 `C`（复制并退出）。
     // Shift 的格式切换走 `WM_KEYUP`（`on_keyup`）——按住 Shift 会持续收到 KEYDOWN 自动重复，
     // 在 KEYDOWN 里切会导致「按住不放就疯狂循环」，而 `Shift` 本来也不需要立即响应。

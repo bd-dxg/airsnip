@@ -2,7 +2,7 @@
 //! 左键按下（CAP-2、EDT-1/2/3/7）：工具栏与各面板优先，然后是命中分发。
 //! 窗口吸附（CAP-6 / ADR 0037）的「候选待定」也在本文件。
 
-use crate::overlay::interaction::{Drag, PendingClick, Phase, beyond_slop};
+use crate::overlay::interaction::{Drag, PendingClick, PendingCopy, Phase, beyond_slop};
 use crate::overlay::objedit::ObjHandle;
 use crate::overlay::pick::{Handle, PickTarget};
 
@@ -74,6 +74,11 @@ impl crate::overlay::Overlay {
                 self.phase = Phase::Adjusting;
                 // issue #254：平移选区期间工具栏让位
                 self.sync_toolbar_visibility();
+            }
+            // Ctrl + 可复制对象（ADR 0062）：先待定，拖出阈值才克隆副本；
+            // 无位移松手退化为单击选中原对象，不产生副本。
+            PickTarget::ObjCopy(i) => {
+                self.pending_copy = Some(PendingCopy { x, y, index: i });
             }
             // 移动对象：无位移的松手退化为单击选中（不进撤销栈）
             PickTarget::ObjBody(i) => self.begin_obj_drag(i, ObjHandle::Move, x, y),

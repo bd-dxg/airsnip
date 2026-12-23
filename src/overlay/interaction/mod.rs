@@ -2,7 +2,7 @@
 //! 鼠标与绘制交互（CAP-2、EDT-1/2/3/7、ADR 0036）：框选、八向缩放、平移选区（空格 / 移动态直接拖）、
 //! 选区内绘制标注、选中对象的拖动与缩放。命中优先级由 `pick::pick_target` 统一给出（ADR 0023）：
 //! 对象手柄 > 曲线控制柄 > 选区手柄 > 空格移动选区 > 移动态（对象 / 选区平移）
-//! > Ctrl + 对象本体 > 选中对象包围框边缘 > 对象内部（绘制，薄位移松手则选中）> 空白处绘制。
+//! > Ctrl + 可复制对象（复制副本，ADR 0062）> 选中对象包围框边缘 > 对象内部（绘制，薄位移松手则选中）> 空白处绘制。
 //! 对象手柄与几何变换见 `objedit`；命中判定见 `pick`，绘制草稿见 `draft`，鼠标按下/移动/松开接线见 `mouse`。
 
 mod draft;
@@ -83,6 +83,16 @@ pub(super) struct PendingClick {
     pub(super) index: usize,
 }
 
+/// `Ctrl` + 按下可复制对象后的待定状态（issue #304 / ADR 0062）：
+/// 拖出 `CLICK_SLOP` 才克隆副本并跟随鼠标；直接松手只是普通单击选中原对象，不产生副本。
+#[derive(Clone, Copy)]
+pub(in crate::overlay) struct PendingCopy {
+    pub(in crate::overlay) x: i32,
+    pub(in crate::overlay) y: i32,
+    /// 按下处命中的原对象索引（副本克隆自它）。
+    pub(in crate::overlay) index: usize,
+}
+
 impl super::Overlay {
     /// 方向键微调（EDT-7 / CAP-2）：有选中对象 → 移动该对象（限制在选区内）；
     /// 否则 → 移动选区框（标注跟随，ADR 0036；导出以选区为准）。
@@ -94,6 +104,7 @@ impl super::Overlay {
             || self.drag.is_some()
             || self.draft.is_some()
             || self.pending_click.is_some()
+            || self.pending_copy.is_some()
         {
             return;
         }

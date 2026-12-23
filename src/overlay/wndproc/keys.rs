@@ -12,7 +12,7 @@ fn key_down(vk: i32) -> bool {
     unsafe { GetKeyState(vk) as u16 & 0x8000 != 0 }
 }
 
-/// Ctrl 是否按下（Ctrl + 拖动对象本体 = 移动该对象，ADR 0023）。
+/// Ctrl 是否按下（Ctrl + 拖动可复制对象 = 复制副本，ADR 0062；水印仍为移动，ADR 0023）。
 pub(in crate::overlay) fn ctrl_down() -> bool {
     key_down(0x11)
 }

@@ -16,7 +16,12 @@ impl super::Overlay {
     pub(super) fn on_delete_selected(&mut self) -> bool {
         // 拖动 / 绘制 / 单击待定中忽略：这些流程正按索引改写同一个对象，
         // 此时删掉会让拖拽指向已消失的对象（与 `nudge` 的中断判据一致）。
-        if self.obj_drag.is_some() || self.ctrl_drag.is_some() || self.draft.is_some() || self.pending_click.is_some() {
+        if self.obj_drag.is_some()
+            || self.ctrl_drag.is_some()
+            || self.draft.is_some()
+            || self.pending_click.is_some()
+            || self.pending_copy.is_some()
+        {
             return false;
         }
         let Some(index) = self.selected else {
