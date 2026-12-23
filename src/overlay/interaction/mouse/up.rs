@@ -101,6 +101,9 @@ impl crate::overlay::Overlay {
         {
             self.draft = None;
             match self.double_click {
+                // 贴图编辑模式（issue #302）：双击恒为完成（写回贴图），
+                // 不跟随「双击动作」设置——那套只对普通截图的复制 / 贴图有意义
+                _ if self.locked_selection => self.finish_output(),
                 crate::settings::DoubleClickAction::Copy => self.finish_output(),
                 crate::settings::DoubleClickAction::Pin => self.on_pin(),
             }

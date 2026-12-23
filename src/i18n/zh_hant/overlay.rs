@@ -45,6 +45,9 @@ pub(in crate::i18n) fn overlay(k: crate::i18n::OverlayKey) -> &'static str {
         HintWheelKey => "滾輪",
         HintRecapture => "再次截圖",
         HintExit => "離開",
+        HintPinSaveKey => "Enter / 空格 / 雙擊",
+        HintPinSave => "儲存到貼圖",
+        HintPinCancel => "取消編輯",
 
         ToastSaved => "已儲存 {name} · 點擊定位檔案",
 

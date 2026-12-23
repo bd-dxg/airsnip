@@ -45,6 +45,9 @@ pub(in crate::i18n) fn overlay(k: crate::i18n::OverlayKey) -> &'static str {
         HintWheelKey => "Wheel",
         HintRecapture => "Recapture",
         HintExit => "Exit",
+        HintPinSaveKey => "Enter / Space / Double-click",
+        HintPinSave => "Save to pin",
+        HintPinCancel => "Cancel edit",
 
         ToastSaved => "Saved {name} \u{b7} click to locate",
 

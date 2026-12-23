@@ -45,6 +45,9 @@ pub(in crate::i18n) fn overlay(k: crate::i18n::OverlayKey) -> &'static str {
         HintWheelKey => "ホイール",
         HintRecapture => "再撮影",
         HintExit => "終了",
+        HintPinSaveKey => "Enter / スペース / ダブルクリック",
+        HintPinSave => "ピンに保存",
+        HintPinCancel => "編集をキャンセル",
 
         ToastSaved => "{name} を保存しました · クリックで場所を開く",
 
