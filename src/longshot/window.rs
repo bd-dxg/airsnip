@@ -31,16 +31,21 @@ pub(super) const HK_ENTER: i32 = 301;
 pub(super) const HK_ESC: i32 = 302;
 pub(super) const HK_UNDO: i32 = 303;
 pub(super) const HK_SAVE: i32 = 304;
+/// 贴图（键位跟配置的 `pin_key`，默认 F3）。
+pub(super) const HK_PIN: i32 = 305;
 /// 每拍间隔（毫秒）。
 const TICK_MS: u32 = 90;
 
 /// 注册/注销执行窗口的全局热键。
-fn register_hotkeys(hwnd: HWND) {
+/// `pin_key` 可能是鼠标键（ADR 0019）：`RegisterHotKey` 不支持鼠标键，失败就只是没热键，
+/// 按钮照常能用。
+fn register_hotkeys(hwnd: HWND, pin_key: u32) {
     unsafe {
         let _ = RegisterHotKey(Some(hwnd), HK_ENTER, HOT_KEY_MODIFIERS(0), 0x0D);
         let _ = RegisterHotKey(Some(hwnd), HK_ESC, HOT_KEY_MODIFIERS(0), 0x1B);
         let _ = RegisterHotKey(Some(hwnd), HK_UNDO, MOD_CONTROL, 0x5A);
         let _ = RegisterHotKey(Some(hwnd), HK_SAVE, MOD_CONTROL, 0x53);
+        let _ = RegisterHotKey(Some(hwnd), HK_PIN, HOT_KEY_MODIFIERS(0), pin_key);
     }
 }
 
@@ -50,6 +55,7 @@ fn unregister_hotkeys(hwnd: HWND) {
         let _ = UnregisterHotKey(Some(hwnd), HK_ESC);
         let _ = UnregisterHotKey(Some(hwnd), HK_UNDO);
         let _ = UnregisterHotKey(Some(hwnd), HK_SAVE);
+        let _ = UnregisterHotKey(Some(hwnd), HK_PIN);
     }
 }
 
@@ -85,6 +91,10 @@ pub(super) struct Win {
     pub(super) save_as: Option<std::path::PathBuf>,
     /// 保存偏好快照（文件名模板 / 上次格式 / 上次目录）。
     pub(super) save: crate::settings::SavePrefs,
+    /// 配置里的贴图键（状态条「贴图」按钮的全局热键与气泡键名）。
+    pub(super) pin_key: u32,
+    /// 用户点了「贴图」/按了贴图键：结果为贴图，不复制不落盘。
+    pub(super) pin: bool,
 }
 
 impl Drop for Win {
@@ -111,7 +121,7 @@ impl Win {
             return;
         };
         if let Some(tip) = self.tip.as_mut() {
-            tip.show(button, anchor, &self.bar, self.palette);
+            tip.show(button, anchor, &self.bar, self.palette, self.pin_key);
         }
     }
 
@@ -129,6 +139,8 @@ pub struct Outcome {
     pub pixmap: tiny_skia::Pixmap,
     /// 用户通过「另存为」选定的路径；`None` 时由调用方自动保存到默认目录。
     pub save_as: Option<std::path::PathBuf>,
+    /// 用户要的是贴图（「贴图」按钮 / 贴图键）：只贴图，不复制不落盘。
+    pub pin: bool,
 }
 
 /// 启动长截图执行并阻塞到完成/取消。完成后返回拼接结果；取消返回 None。
@@ -142,6 +154,7 @@ pub fn run(
     palette: &'static Palette,
     ui_scale: crate::settings::UiScale,
     save: crate::settings::SavePrefs,
+    pin_key: u32,
 ) -> Option<Outcome> {
     let session = match Session::new(x, y, w, h, max_height) {
         Ok(s) => s,
@@ -213,7 +226,7 @@ pub fn run(
 
         let (mem_dc, dib_bmp, dib_bits) = crate::overlay::surface::create_dib_surface(bw as u32, bh as u32).ok()?;
         // 悬浮提示窗：与状态条同一个分层窗口族（不抢焦点、鼠标穿透），拿不到只少一个气泡。
-        let tip = Tip::create(hinstance, ui);
+        let tip = Tip::create(hinstance, ui, pin_key);
         let win = Box::new(Win {
             session: Box::new(session),
             border_hwnd,
@@ -231,11 +244,13 @@ pub fn run(
             done: false,
             save_as: None,
             save,
+            pin_key,
+            pin: false,
         });
         let raw = Box::into_raw(win);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw as isize);
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), bx, by, bw, bh, SWP_SHOWWINDOW);
-        register_hotkeys(hwnd);
+        register_hotkeys(hwnd, pin_key);
         let _ = SetTimer(Some(hwnd), TIMER_ID, TICK_MS, None);
         // 首帧立即上屏。
         redraw(hwnd);
@@ -258,6 +273,7 @@ pub fn run(
             (*raw).session.result().ok().map(|pixmap| Outcome {
                 pixmap,
                 save_as: (*raw).save_as.take(),
+                pin: (*raw).pin,
             })
         } else {
             None

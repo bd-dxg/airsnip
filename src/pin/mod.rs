@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! 贴图（PIN-1~6）：分层置顶窗口、拖拽/滚轮缩放、透明度、数量管理。
 //! 窗口统一在主线程创建（贴图生命周期超出截图/覆盖层线程），
-//! 覆盖层线程经 `from_payload` 跨线程传递裁剪图（GlobalAlloc 载荷）。
+//! 覆盖层与长截图线程经 `send_to_main` 跨线程传递裁剪图（GlobalAlloc 载荷）。
 //!
 //! 文件分工：`window` 窗口状态与上屏、`wndproc` 消息分发、`border` 边框烘焙、
 //! `menu` 右键菜单、`clipboard` 剪贴板读图、`scale` 像素变换、`dib` DIB 辅助。
@@ -21,7 +21,7 @@ use std::sync::Mutex;
 
 use tiny_skia::Pixmap;
 use windows::Win32::Foundation::{GlobalFree, HGLOBAL, HINSTANCE, HWND, LPARAM, WPARAM};
-use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, MB_ICONERROR, MB_OK, PostMessageW, WM_CLOSE};
 
 use crate::app::message_box;
@@ -163,6 +163,55 @@ pub fn export_content(hwnd: HWND) -> Option<Pixmap> {
     unsafe { dib::pin_from(hwnd)?.export_content() }
 }
 
+/// 跨线程把像素图交给主窗口贴图（PIN-1）：GlobalAlloc 载荷 → `WM_PIN_FROM_EDITOR`。
+/// `at` 为屏幕坐标（贴图定位用）。分配/锁定失败时已弹提示并返回 false。
+/// 覆盖层线程（选区贴图）与长截图线程（长截图贴图）共用，两处载荷格式与释放责任一致。
+pub fn send_to_main(pixmap: &Pixmap, main_hwnd: HWND, at: (i32, i32)) -> bool {
+    let (w, h) = (pixmap.width(), pixmap.height());
+    let px_total = w as usize * h as usize * 4;
+    unsafe {
+        let Ok(hg) = GlobalAlloc(GMEM_MOVEABLE, 16 + px_total) else {
+            message_box(
+                None,
+                crate::i18n::OverlayKey::OutputPinAllocFailed.text(),
+                MB_OK | MB_ICONERROR,
+            );
+            return false;
+        };
+        let ptr = GlobalLock(hg);
+        if ptr.is_null() {
+            let _ = GlobalFree(Some(hg));
+            message_box(
+                None,
+                crate::i18n::OverlayKey::OutputPinLockFailed.text(),
+                MB_OK | MB_ICONERROR,
+            );
+            return false;
+        }
+        let hp = ptr as *mut u32;
+        *hp = w;
+        *hp.add(1) = h;
+        let sp = hp.add(2) as *mut i32;
+        *sp = at.0;
+        *sp.add(1) = at.1;
+        std::ptr::copy_nonoverlapping(pixmap.data().as_ptr(), (ptr as *mut u8).add(16), px_total);
+        let _ = GlobalUnlock(hg);
+        // 主窗口已不在（退出中）：载荷无人释放，就地还原，不泄露一块长图大小的内存
+        if PostMessageW(
+            Some(main_hwnd),
+            crate::app::WM_PIN_FROM_EDITOR,
+            WPARAM(hg.0 as usize),
+            LPARAM(0),
+        )
+        .is_err()
+        {
+            let _ = GlobalFree(Some(hg));
+            return false;
+        }
+    }
+    true
+}
+
 /// 解码贴图载荷（`u32 w + u32 h + i32 x + i32 y + RGBA`）为像素图与屏幕坐标，读取后释放句柄。
 /// 贴图创建与编辑写回共用，避免两处内存生命周期代码漂移（审查 P2）。
 pub unsafe fn decode_payload(hg: HGLOBAL) -> Option<(Pixmap, (i32, i32))> {
@@ -188,7 +237,7 @@ pub unsafe fn decode_payload(hg: HGLOBAL) -> Option<(Pixmap, (i32, i32))> {
     }
 }
 
-/// PIN-1：覆盖层线程跨线程传递的裁剪图载荷（GlobalAlloc: u32 w + u32 h + i32 x + i32 y + RGBA）。
+/// PIN-1：跨线程传递的裁剪图/长截图载荷（GlobalAlloc: u32 w + u32 h + i32 x + i32 y + RGBA）。
 /// 由主线程 wndproc 调用；读取后负责释放。
 pub unsafe fn from_payload(hg: HGLOBAL, hinstance: HINSTANCE, place: PinPosition, show_border: bool) {
     unsafe {

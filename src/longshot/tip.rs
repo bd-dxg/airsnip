@@ -42,8 +42,8 @@ unsafe extern "system" fn def_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
 
 impl Tip {
     /// 创建（隐藏）气泡窗口。失败返回 `None`：提示是锦上添花，不能拖垮长截图。
-    pub(super) fn create(hinstance: HINSTANCE, ui: Ui) -> Option<Tip> {
-        let (max_w, max_h) = max_bubble_size(ui)?;
+    pub(super) fn create(hinstance: HINSTANCE, ui: Ui, pin_key: u32) -> Option<Tip> {
+        let (max_w, max_h) = max_bubble_size(ui, pin_key)?;
         unsafe {
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(def_proc),
@@ -82,7 +82,8 @@ impl Tip {
     }
 
     /// 在状态条外侧弹出气泡。`anchor` 为按钮方框、`bar` 为整条状态条，均为**屏幕坐标**。
-    pub(super) fn show(&mut self, button: Button, anchor: SelRect, bar: &Bar, palette: &Palette) {
+    /// `pin_key` 是配置里的贴图键（气泡里显示它的键名）。
+    pub(super) fn show(&mut self, button: Button, anchor: SelRect, bar: &Bar, palette: &Palette, pin_key: u32) {
         let ui = bar.ui;
         // 覆盖层那套几何按「虚拟屏左上角为原点」计算，这里换算过去再换回屏幕坐标
         let (vx, vy, vw, vh) = virtual_screen();
@@ -91,7 +92,7 @@ impl Tip {
             y: r.y - vy,
             ..r
         };
-        let text = button.tip_text();
+        let text = button.tip_text(pin_key);
         let r = bubble_rect(shift(anchor), shift(bar.rect), &text, vw, vh, ui);
         if r.w <= 0 || r.h <= 0 || r.w > self.max_w || r.h > self.max_h {
             return;
@@ -184,12 +185,12 @@ fn virtual_screen() -> (i32, i32, i32, i32) {
     }
 }
 
-/// 缓冲区尺寸：取四个按钮文案里最大的一个气泡（量宽走 DirectWrite，与绘制同源）。
-fn max_bubble_size(ui: Ui) -> Option<(i32, i32)> {
+/// 缓冲区尺寸：取所有按钮文案里最大的一个气泡（量宽走 DirectWrite，与绘制同源）。
+fn max_bubble_size(ui: Ui, pin_key: u32) -> Option<(i32, i32)> {
     let dummy = SelRect { x: 0, y: 0, w: 1, h: 1 };
     let mut size = (0, 0);
     for button in Button::ALL {
-        let r = bubble_rect(dummy, dummy, &button.tip_text(), 100_000, 100_000, ui);
+        let r = bubble_rect(dummy, dummy, &button.tip_text(pin_key), 100_000, 100_000, ui);
         size = (size.0.max(r.w), size.1.max(r.h));
     }
     (size.0 > 0 && size.1 > 0).then_some(size)

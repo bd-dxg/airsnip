@@ -9,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use super::bar::Button;
 use super::present::{ctrl_down, redraw, win_from};
 use super::tip::{DELAY_MS as TIP_DELAY_MS, TIMER_ID as TIP_TIMER};
-use super::window::{HK_ENTER, HK_ESC, HK_SAVE, HK_UNDO, TIMER_ID, Win};
+use super::window::{HK_ENTER, HK_ESC, HK_PIN, HK_SAVE, HK_UNDO, TIMER_ID, Win};
 
 /// 鼠标移出窗口（`WM_MOUSELEAVE`，0x02A3）：windows crate 只在 `Win32::UI::Controls`
 /// 导出它，这里按 WinUser.h 的定义写死，不为一条消息多开一个 feature。
@@ -42,6 +42,12 @@ fn finish(win: &mut Win) {
     win.session.tick();
     win.session.finished = true;
     win.done = true;
+}
+
+/// 贴图（issue #303）：同完成补抓最后一帧并结束，结果由调用方贴到屏幕上。
+fn pin(win: &mut Win) {
+    win.pin = true;
+    finish(win);
 }
 
 /// 另存为（LNG/OUT-2）：停下拼接 → 弹系统另存为对话框 → 记录路径。
@@ -134,6 +140,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARA
                     Some(Button::Undo) => win.session.undo(),
                     // 另存为对话框是模态的，期间 WM_TIMER 仍会进来：靠 `done` 避免提前关窗
                     Some(Button::SaveAs) => save_as(win, hwnd),
+                    Some(Button::Pin) => pin(win),
                     Some(Button::Done) => finish(win),
                     Some(Button::Cancel) => {
                         win.session.cancelled = true;
@@ -220,6 +227,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARA
                     }
                     HK_UNDO => win.session.undo(),
                     HK_SAVE => save_as(win, hwnd),
+                    HK_PIN => pin(win),
                     _ => {}
                 }
                 win.dirty = true;
