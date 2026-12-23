@@ -35,6 +35,11 @@ impl crate::overlay::Overlay {
             self.set_selected(Some(p.index));
             return;
         }
+        // Ctrl 按下后没拖出阈值就松手：普通单击选中原对象，不产生副本（ADR 0062）
+        if let Some(p) = self.pending_copy.take() {
+            self.set_selected(Some(p.index));
+            return;
+        }
         // 结束对象拖动（EDT-7）：无位移视为单击（仅选中），不进撤销栈
         if self.obj_drag.is_some() {
             self.end_obj_drag();

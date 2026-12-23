@@ -10,7 +10,8 @@
 //! `objedit` 对象手柄与拖动缩放、`wheel` 滚轮调属性、`font` 字体设置与字体面板、`annotate` 标注与输出、
 //! `delete` 选中对象的单独删除、`toolbar` 工具栏、`ui` 按显示器 DPI 的界面缩放、`opts` 启动参数、`recapture` 再次截图（issue #118）。
 //! 按下优先级（ADR 0023 / ADR 0036）见 `pick::pick_target`：手柄 > 曲线控制柄 > 选区手柄
-//! > 空格移动选区 > （移动态）对象 / 选区平移 > Ctrl + 对象 > 选中对象框边 > 对象内部（绘制）> 空白绘制。
+//! > 空格移动选区 > （移动态）对象 / 选区平移 > Ctrl + 可复制对象（复制，ADR 0062）/ 水印移动 >
+//! 选中对象框边 > 对象内部（绘制）> 空白绘制。
 
 mod annotate;
 mod badgemenu;
@@ -193,6 +194,8 @@ pub struct Overlay {
     draft: Option<Object>,
     /// 按下但还没决定是「画」还是「选中」的点击（ADR 0023）：对象内部与选区内空白都先记一笔。
     pending_click: Option<interaction::PendingClick>,
+    /// Ctrl + 按下可复制对象后的待定状态（issue #304 / ADR 0062）：拖出阈值才克隆副本。
+    pending_copy: Option<interaction::PendingCopy>,
     /// 上次左键按下是否启动了选区内空白绘制（双击完成截图判据，M3）。
     /// 不用 `draft.is_some()`：双击第一击的草稿会在弹起时被提交/丢弃。
     pub down_started_draw: bool,

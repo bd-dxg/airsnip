@@ -106,6 +106,7 @@ impl Overlay {
         self.mode = crate::editor::Mode::Move;
         self.draft = None;
         self.pending_click = None;
+        self.pending_copy = None;
         self.down_started_draw = false;
         self.selected = None;
         self.ctrl_drag = None;

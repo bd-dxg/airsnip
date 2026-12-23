@@ -227,8 +227,8 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARA
         }
         WM_KEYUP => {
             let vk = wparam.0 as u32;
-            // 空格松开：光标回到按当前位置判定的形状
-            if vk == 0x20 {
+            // 空格 / Ctrl 松开：光标回到按当前位置判定的形状（Ctrl 复制光标见 ADR 0062）
+            if vk == 0x20 || vk == 0x11 || vk == 0xA2 || vk == 0xA3 {
                 overlay.apply_cursor_now(hwnd);
             } else if vk == VK_SNAPSHOT.0 as u32 {
                 // PrintScreen 系统只派发松键消息、没有 WM_KEYDOWN（#67）

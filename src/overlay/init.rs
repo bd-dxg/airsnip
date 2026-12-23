@@ -182,6 +182,7 @@ impl Overlay {
             filled: false,
             draft: None,
             pending_click: None,
+            pending_copy: None,
             down_started_draw: false,
             selected: None,
             ctrl_drag: None,
