@@ -71,7 +71,7 @@
 - 许可证与依赖检查：`cargo deny check`（配置在 `deny.toml`；依赖变更后重跑 `scripts/gen-third-party.ps1` 更新 `THIRD-PARTY.md`）
 - 界面文案扫描：`powershell -NoProfile -File scripts/check-i18n.ps1`（已迁移范围内必须为 0；见 ADR 0047）
 - 发布（CI）：改版本号 → 写 `docs/release-notes/v{版本}.md` → 合并 → 打 `v{版本}` tag 推送；tag 必须与 `Cargo.toml` 一致；tag 含 `-` 为 pre-release 且不上传 `latest.json`；签名用仓库 secret `UPDATE_KEY_HEX`。
-- 官网同步（自动）：tag 的「发布」工作流成功后，本机 Dagu 工作流 `airsnip-site-release-sync` 会每 15 分钟轮询 `bd-dxg/airsnip` 最新正式 Release，确认「发布」工作流成功（预发布 tag 含 `-` 跳过）后自动把官网 `D:\code\front-end\airsnip-site` 升到该版本并部署，不用再手工改官网；想立刻同步，可在 Dagu 手动启动该工作流并传参 `tag=v{版本}`。
+- 官网同步（自动）：发版打完 `v{版本}` tag 后立刻通知 Dagu 监测本次「发布」工作流的 run：先用 `gh run list -R bd-dxg/airsnip -w release.yml -b v{版本} --limit 1 --json databaseId --jq '.[0].databaseId'` 拿到 run id（刚推完 tag 可能还没出现，稍后重查），再调 Dagu MCP 工具 `dagu_execute action=start name=airsnip-site-release-sync params={run_id:"<databaseId>"}`（想在当前会话收到完成回传就用 `dagu_submit`）。Dagu 会用 `gh run watch` 等它跑完、用 `gh run view` 校验是「发布」工作流且结论为 success（预发布 tag 含 `-` 跳过），成功后自动把官网 `D:\code\front-end\airsnip-site` 升到该版本并部署；不用手工改官网，也不用在会话里干等。
 
 ## 开发流程（AI 驱动约定）
 
