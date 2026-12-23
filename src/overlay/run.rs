@@ -57,6 +57,14 @@ pub fn run(
     overlay.prime_snap_at_cursor();
     // 首屏快捷键提示（ADR 0057 / issue #271）：同样显示前先画进 `display`，避免首帧又多一次闪烁
     overlay.prime_hints();
+    // 贴图编辑操作提示（issue #302 / ADR 0063）：编辑窗口只包住贴图 + 工具栏，
+    // 画不到物理屏幕左下角；另开鼠标穿透的分层小窗钉在虚拟屏幕左下角，不占贴图区域。
+    let _pin_hint = if overlay.locked_selection && overlay.key_hints {
+        let rows = super::hints::pin_edit_rows();
+        super::hints::PinHintWindow::show(hinstance, &rows, overlay.ui)
+    } else {
+        None
+    };
     // 控件级捕捉（ADR 0039）：worker 的 COM 初始化与预热查询放在显示前，
     // 与淡入动画重叠，不占用户第一次悬停的时间。
     if overlay.control_snap && !overlay.locked_selection {

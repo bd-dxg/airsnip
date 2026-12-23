@@ -112,7 +112,7 @@ impl App {
             // 贴图编辑模式选区锁定（ADR 0028），吸附天然不生效；照配置传即可
             window_snap: self.config.window_snap,
             control_snap: self.config.control_snap,
-            // 贴图编辑模式选区锁定，提示天然不出现（`hints_visible`），照配置传即可
+            // 贴图编辑操作提示（issue #302）：编辑时在屏幕左下角另开独立浮窗，开关照配置传即可
             key_hints: self.config.key_hints,
             // 贴图编辑模式选区锁定，取色浮层同样天然不出现（`picker_shown`），照配置传即可
             color_picker: self.config.color_picker,
