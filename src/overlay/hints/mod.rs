@@ -10,9 +10,9 @@
 //! 未绑定的键整行不列。
 //!
 //! 贴图编辑模式（ADR 0028）下：选区锁定、窗口只包住贴图与工具栏，没有「首屏」阶段；
-//! 整个编辑过程都在贴图内容左下角列三条——保存到贴图（`Enter` / `空格` / 双击）、
-//! 撤销（`Ctrl+Z`）、取消编辑（`Esc`）。解决 issue #302：工具栏只有复制 / 保存，
-//! 用户找不到「把修改写回贴图」的入口。
+//! 整个编辑过程都在**虚拟屏幕左下角**另开一个鼠标穿透的分层小窗（`pin_window`）列三条——
+//! 保存到贴图（`Enter` / `空格` / 双击）、撤销（`Ctrl+Z`）、取消编辑（`Esc`），不占贴图区域。
+//! 解决 issue #302：工具栏只有复制 / 保存，用户找不到「把修改写回贴图」的入口。
 //!
 //! **不做让位动画**（ADR 0057 修订）。原设计要求「鼠标靠近就挪到另一个角」，实现了三版
 //! （帧数插值 / 按时间插值 / 缓存避让偏移）都没做稳：目标值会随窗口吸附候选的尺寸提示漂移，
@@ -25,8 +25,10 @@
 //! 普通截图下开始框选 / 画了标注一律不出现——框选时屏幕上每一块像素都要用来对边。
 
 mod draw;
+mod pin_window;
 
-pub(in crate::overlay) use draw::{paint, place_panel, place_panel_in};
+pub(in crate::overlay) use draw::{paint, place_panel};
+pub(in crate::overlay) use pin_window::PinHintWindow;
 
 use super::Overlay;
 use super::geometry::{SelRect, intersect_rect, union_rect};
@@ -46,26 +48,20 @@ pub(super) struct Hints {
 }
 
 impl Overlay {
-    /// 该不该显示：开关开、没有拖拽 / 文本输入；
-    /// 贴图编辑模式下整个编辑过程都显示，普通截图下只在「还没选区、还没标注」的首屏阶段显示。
+    /// 该不该显示：开关开、不是贴图编辑、没有选区 / 标注 / 拖拽 / 文本输入。
+    /// 贴图编辑的提示走独立浮窗（`PinHintWindow`），不画在覆盖层里。
     pub(super) fn hints_visible(&self) -> bool {
         self.key_hints
+            && !self.locked_selection
+            && self.selection.is_none()
             && self.drag.is_none()
             && self.text_edit.is_none()
-            && if self.locked_selection {
-                true
-            } else {
-                self.selection.is_none()
-                    // 防御性：`doc` 非空必然先有选区，正常路径走不到这里；留着是防新路径绕过选区直接落对象
-                    && self.doc.is_empty()
-            }
+            // 防御性：`doc` 非空必然先有选区，正常路径走不到这里；留着是防新路径绕过选区直接落对象
+            && self.doc.is_empty()
     }
 
     /// 要列的行（键名, 说明）。未绑定的键整行不列。
     pub(super) fn hints_rows(&self) -> Vec<(String, &'static str)> {
-        if self.locked_selection {
-            return pin_edit_rows();
-        }
         rows_for(
             self.fullscreen_key,
             self.last_area_key,
@@ -86,19 +82,13 @@ impl Overlay {
         Some(s)
     }
 
-    /// 提示「本该在的位置」（与当前是否正在显示无关）：普通截图在屏幕左下角，
-    /// 贴图编辑时锚在贴图内容左下角并钳回编辑窗口内。
+    /// 提示「本该在的位置」（与当前是否正在显示无关）：左下角那块。
     /// 隐藏 / 显示的判定必须用它，不能用 `hints.rect` ——
     /// 用后者的话，一旦隐藏 `rect` 就是 `None`，下一帧又会被判成「没有提示、该显示」，
     /// 于是隐藏→显示→隐藏→显示闪成一片（实测：靠近后闪十几次然后消失）。
     fn panel_rect(&mut self) -> Option<SelRect> {
         let size = self.panel_size()?;
         let vh = self.display.height() as i32;
-        if self.locked_selection {
-            let content = self.selection?;
-            let vw = self.display.width() as i32;
-            return Some(place_panel_in(size, content, vw, vh, self.ui));
-        }
         Some(place_panel(size, vh, self.ui))
     }
 
@@ -179,8 +169,8 @@ impl Overlay {
 }
 
 /// 贴图编辑模式的行表（issue #302 / ADR 0063）：只说「怎么把修改写回贴图 / 怎么撤销 / 怎么退出」。
-/// 保存行的键名硬编码（与 `finish_output` 的三个入口一致），整句进语言表。
-fn pin_edit_rows() -> Vec<(String, &'static str)> {
+/// 保存行的键名硬编码（与 `finish_output` 的三个入口一致），整个句进语言表。
+pub(in crate::overlay) fn pin_edit_rows() -> Vec<(String, &'static str)> {
     vec![
         (K::HintPinSaveKey.text().to_string(), K::HintPinSave.text()),
         ("Ctrl+Z".to_string(), K::TipUndo.text()),
