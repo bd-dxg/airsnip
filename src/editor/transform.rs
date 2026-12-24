@@ -57,6 +57,11 @@ impl Kind {
                 *a = Point::new(a.x + dx, a.y + dy);
                 *b = Point::new(b.x + dx, b.y + dy);
             }
+            // 角落水印（issue #313）：选框平移时一起走（随后覆盖层会按新选区重新锚定）
+            Kind::CornerWatermark { a, b, .. } => {
+                *a = Point::new(a.x + dx, a.y + dy);
+                *b = Point::new(b.x + dx, b.y + dy);
+            }
         }
     }
 
@@ -174,6 +179,11 @@ impl Kind {
                 *b = map(*b);
                 let (sx, sy) = scale_factors(from, to);
                 *shift = Point::new(shift.x * sx, shift.y * sy);
+            }
+            // 角落水印（issue #313）：不参与手柄缩放（交互已拦截），这里只做保守映射
+            Kind::CornerWatermark { a, b, .. } => {
+                *a = map(*a);
+                *b = map(*b);
             }
         }
     }

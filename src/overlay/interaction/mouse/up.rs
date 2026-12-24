@@ -25,6 +25,8 @@ impl crate::overlay::Overlay {
             // 窗口吸附单击是用户自己确定的选区：计入「上次区域」（ADR 0040）
             self.remember_selection(p.rect);
             self.set_selection(Some(p.rect));
+            // 窗口吸附单击 = 选区确认：贴自动水印（issue #313）
+            self.seed_corner_watermarks();
             // 但**窗口**那一块（半亮区）没有装饰、也不在选区脏区里（ADR 0039 三档亮度）：
             // 选区内已回贴原图，选区外要回到暗图，否则标题栏 / 状态栏会一直是半亮。
             self.repaint_snap(None, None, [window, None], true);
@@ -74,6 +76,8 @@ impl crate::overlay::Overlay {
         if unchanged {
             self.sync_toolbar_visibility();
         }
+        // 手框松手 = 选区确认：贴自动水印（issue #313）
+        self.seed_corner_watermarks();
     }
 
     /// 双击（EDT-3 / EDT-4 / M3 / ADR 0036）：命中对象 → 编辑文本 / 恢复直线；命中色块 → 改色面板；

@@ -11,6 +11,7 @@ pub mod quick_save;
 mod swatch;
 pub mod toolbar;
 mod types;
+pub mod watermark;
 
 #[cfg(test)]
 mod tests;
@@ -26,6 +27,7 @@ pub use quick_save::{ExistingFile, QuickSaveConfig, SaveFormat};
 pub use swatch::{de_swatches, default_swatches};
 pub use toolbar::{GroupState, ToolbarConfig, ToolbarGroup, ToolbarSlot};
 pub use types::{DoubleClickAction, NameStyle, PinPosition, SavePrefs, ThemeSetting, UiScale};
+pub use watermark::WatermarkPreset;
 
 /// 根配置。所有字段带默认值，旧配置文件缺字段时自动补齐。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +87,9 @@ pub struct Config {
     pub name_style: NameStyle,
     /// 快速保存（OUT-2 / ADR 0041）：路径模板、格式、同名策略与通知 / 剪贴板开关。
     pub quick_save: QuickSaveConfig,
+    /// 自动水印预设（issue #313）：四角固定文字（支持 `{datetime}`）与共用样式；
+    /// 四角全空即不加水印（无总开关）。
+    pub watermark: WatermarkPreset,
     /// 上次保存用的格式扩展名（OUT-2，运行时记忆）：保存对话框下次默认选中该格式。
     pub last_save_ext: Option<String>,
     /// 上次保存的目录（OUT-2，运行时记忆）：保存对话框下次的初始位置。
@@ -129,6 +134,7 @@ impl Default for Config {
             toolbar: ToolbarConfig::default(),
             name_style: NameStyle::DateTime,
             quick_save: QuickSaveConfig::default(),
+            watermark: WatermarkPreset::default(),
             last_save_ext: None,
             last_save_dir: None,
             longshot_max_height: 30000,

@@ -60,7 +60,7 @@ pub(super) fn inside_target(
 /// 是否支持 `Ctrl` 拖动复制（ADR 0062）：水印框恒等于选区、平铺拖不动，复制没有直观意义，
 /// 其余标注（含文本、编号 / 徽标）全部可复制。
 pub(super) fn is_copyable(obj: &Object) -> bool {
-    !matches!(obj.kind, Kind::Watermark { .. })
+    !matches!(obj.kind, Kind::Watermark { .. } | Kind::CornerWatermark { .. })
 }
 
 /// 手柄命中半径基准值（物理像素，经 `Ui` 缩放）。
@@ -136,7 +136,10 @@ pub(super) enum PickTarget {
 /// 宽或高 ≤ 2×`pick_radius` 时退化整块（否则极小对象抓不到边、无法拖动）。
 /// 箭头与直线不画包围框（只有两端点手柄），故不参与。
 pub(in crate::overlay) fn hit_frame_edge(obj: &Object, x: i32, y: i32, ui: Ui) -> bool {
-    if matches!(obj.kind, Kind::Arrow { .. } | Kind::Line { .. }) {
+    if matches!(
+        obj.kind,
+        Kind::Arrow { .. } | Kind::Line { .. } | Kind::CornerWatermark { .. }
+    ) {
         return false;
     }
     // EDT-23 水印：包围框跟着角度转，先把鼠标逆旋转回本地框再判定。
@@ -202,6 +205,8 @@ pub(super) fn is_degenerate(obj: &Object) -> bool {
         }
         // EDT-23 水印：单击（没拖出尺寸）也会被 `commit_draft` 补成默认框，永不丢弃
         Kind::Watermark { .. } => false,
+        // 角落自动水印（issue #313）：非草稿产物，永不视为误触
+        Kind::CornerWatermark { .. } => false,
     }
 }
 

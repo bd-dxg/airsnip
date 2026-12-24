@@ -103,5 +103,7 @@ impl crate::overlay::Overlay {
         }
         // 首屏快捷键提示（ADR 0057 / issue #271）：有选区就不该再占屏，取消选区则重新出现
         self.sync_hints();
+        // 选区平移 / 缩放后重新锚定角落水印（issue #313）
+        self.reanchor_corner_watermarks();
     }
 }

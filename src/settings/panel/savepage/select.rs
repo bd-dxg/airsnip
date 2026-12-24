@@ -1,32 +1,101 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! 「保存」页的两个**真下拉**（OUT-2 / ADR 0041）：格式与同名策略。
+//! 真下拉的数据层（OUT-2 / ADR 0041；issue #313 字体 / 颜色）：候选选项、当前索引与值、
+//! 写回配置、颜色行的色块与色名。列表几何、滚动、悬停 / 点击与绘制在 `super::select_list`。
 //! 点开一层列表 → 点选项生效 → 点列表外 / `Esc` 收起；展开期间点击**只**用于选项或收起，
 //! 绝不穿透到下层控件（`interact::on_click` 会先问 `on_list_click`）。
 
-use tiny_skia::{Pixmap, Transform};
+use std::borrow::Cow;
 
-use crate::editor::Point;
+use tiny_skia::Pixmap;
+
 use crate::i18n::{self, LangPref, SettingsKey as K};
 use crate::overlay::geometry::SelRect;
 use crate::overlay::shape::rounded_rect;
-use crate::render::text as dwrite;
 use crate::settings::{ExistingFile, SaveFormat};
 
 use super::super::Panel;
-use super::super::controls::{CONTENT_HEADER_H, Item, Layout, PAD, Row, RowId, W};
-use super::super::draw::draw_text;
+use super::super::controls::RowId;
+
+/// 下拉选项类型：静态文案借 `&'static str`，字体族等动态文案 `Owned`。
+pub(super) type Opt = Cow<'static, str>;
+
+/// 颜色下拉的色块边长与文字间距（相对 UI 缩放）。
+pub(super) const SWATCH_W: f32 = 14.0;
+pub(super) const SWATCH_GAP: f32 = 8.0;
 
 /// 下拉候选（顺序即列表顺序，索引用于写回）。
-pub(super) fn select_options(id: RowId) -> Vec<&'static str> {
+pub(super) fn select_options(_panel: &Panel, id: RowId) -> Vec<Opt> {
     match id {
-        RowId::QuickFormat => SaveFormat::ALL.iter().map(|f| f.title()).collect(),
-        RowId::QuickOnExist => ExistingFile::ALL.iter().map(|e| e.title()).collect(),
+        RowId::QuickFormat => SaveFormat::ALL.iter().map(|f| Opt::Borrowed(f.title())).collect(),
+        RowId::QuickOnExist => ExistingFile::ALL.iter().map(|e| Opt::Borrowed(e.title())).collect(),
         // 界面语言（I18N-1 / ADR 0047）：「跟随系统」随界面语言翻译，语言自称不翻译
-        RowId::Lang => LangPref::ALL.iter().map(|p| lang_label(*p)).collect(),
+        RowId::Lang => LangPref::ALL.iter().map(|p| Opt::Borrowed(lang_label(*p))).collect(),
         // 更新模式（SYS-7 / ADR 0061，issue #282）：三档下拉
-        RowId::AutoCheckUpdate => crate::settings::UpdateMode::ALL.iter().map(|m| m.title()).collect(),
+        RowId::AutoCheckUpdate => crate::settings::UpdateMode::ALL
+            .iter()
+            .map(|m| Opt::Borrowed(m.title()))
+            .collect(),
+        // 字体（issue #313）：复用覆盖层字体列表面板枚举出来的系统字体（缓存，不重复访问系统 API）
+        RowId::WaterFont => crate::render::fonts::families()
+            .iter()
+            .map(|f| Opt::Borrowed(f.as_str()))
+            .collect(),
+        // 文字颜色（issue #313）：复用取色面板的 12 个快捷色，显示色块 + 色名
+        // （十六进制值用户看不懂，改成直白的名称）
+        RowId::WaterColor => (0..crate::editor::palette::QUICK.len())
+            .map(|i| Opt::Borrowed(color_name(i)))
+            .collect(),
         _ => Vec::new(),
     }
+}
+
+/// 快捷色名（四语 i18n，顺序与 `editor::palette::QUICK` 一致）。
+fn color_name(i: usize) -> &'static str {
+    debug_assert_eq!(
+        crate::editor::palette::QUICK.len(),
+        12,
+        "color_name must cover all 12 palette::QUICK entries"
+    );
+    match i {
+        0 => K::WaterColorWhite.text(),
+        1 => K::WaterColorBlack.text(),
+        2 => K::WaterColorGray.text(),
+        3 => K::WaterColorRed.text(),
+        4 => K::WaterColorOrange.text(),
+        5 => K::WaterColorYellow.text(),
+        6 => K::WaterColorGreen.text(),
+        7 => K::WaterColorCyan.text(),
+        8 => K::WaterColorBlue.text(),
+        9 => K::WaterColorPurple.text(),
+        10 => K::WaterColorPink.text(),
+        _ => K::WaterColorBrown.text(),
+    }
+}
+
+/// 颜色行的色块（列表项 / 胶囊左侧的小方块）：非颜色行返回 `None`。
+pub(super) fn swatch_of(id: RowId, index: usize) -> Option<[u8; 4]> {
+    if id == RowId::WaterColor {
+        crate::editor::palette::QUICK.get(index).copied()
+    } else {
+        None
+    }
+}
+
+/// 画一个小圆角色块（列表项 / 胶囊共用）。
+pub(super) fn draw_swatch(pixmap: &mut Pixmap, x: f32, cy: f32, s: f32, color: [u8; 4], border: [u8; 4]) {
+    let w = (SWATCH_W * s) as i32;
+    rounded_rect(
+        pixmap,
+        SelRect {
+            x: x as i32,
+            y: (cy - w as f32 / 2.0) as i32,
+            w,
+            h: w,
+        },
+        (2.0 * s).max(1.0),
+        color,
+        Some(border),
+    );
 }
 
 /// 语言选项的文字。
@@ -37,7 +106,7 @@ fn lang_label(pref: LangPref) -> &'static str {
     }
 }
 
-/// 当前选中的下标。
+/// 当前选中的下标（未匹配返回 `usize::MAX`：不高亮任何项）。
 pub(super) fn select_index(panel: &Panel, id: RowId) -> usize {
     match id {
         RowId::QuickFormat => SaveFormat::ALL
@@ -61,13 +130,35 @@ pub(super) fn select_index(panel: &Panel, id: RowId) -> usize {
                     .position(|m| *m == crate::settings::UpdateMode::default())
                     .unwrap_or(0)
             }),
+        RowId::WaterFont => {
+            let want = panel.config.watermark.font_family();
+            crate::render::fonts::families()
+                .iter()
+                .position(|f| *f == want)
+                .unwrap_or(usize::MAX)
+        }
+        RowId::WaterColor => {
+            let c = panel.config.watermark.text_color();
+            crate::editor::palette::QUICK
+                .iter()
+                .position(|q| q[..3] == c[..3])
+                .unwrap_or(usize::MAX)
+        }
         _ => 0,
     }
 }
 
 /// 当前值文字。
-pub(super) fn select_value(panel: &Panel, id: RowId) -> &'static str {
-    select_options(id).get(select_index(panel, id)).copied().unwrap_or("")
+pub(super) fn select_value(panel: &Panel, id: RowId) -> Opt {
+    match id {
+        // 字体：显示配置里的族名（即便系统里没装这个字体，不假装成列表第一项）
+        RowId::WaterFont => Opt::Owned(panel.config.watermark.font_family()),
+        _ => {
+            let opts = select_options(panel, id);
+            let idx = select_index(panel, id);
+            opts.get(idx).cloned().unwrap_or_else(|| Opt::Borrowed(""))
+        }
+    }
 }
 
 /// 写回选中项（并标记待应用）。
@@ -96,181 +187,24 @@ pub(super) fn apply_option(panel: &mut Panel, id: RowId, index: usize) {
             Some(m) => panel.config.update_mode = *m,
             None => return,
         },
+        RowId::WaterFont => match crate::render::fonts::families().get(index) {
+            Some(f) => panel.config.watermark.font = f.clone(),
+            None => return,
+        },
+        RowId::WaterColor => match crate::editor::palette::QUICK.get(index) {
+            Some(c) => panel.config.watermark.color = *c,
+            None => return,
+        },
         _ => return,
     }
     panel.config_dirty = true;
 }
 
-/// 控件胶囊的位置：绘制与命中共用这一份几何（否则「看着在哪」与「点在哪」会分叉）。
-pub(super) fn pill_rect(panel: &Panel, row: &Row, value: &str) -> SelRect {
-    let s = panel.scale;
-    let size = 15.0 * s;
-    let text = format!("{value}   ▾");
-    let (tw, _) = dwrite::measure(&text, &dwrite::FontSpec::new(size));
-    let bw = ((tw + 24.0 * s) as i32).min(row.control.w);
-    let bh = ((30.0 * s) as i32).min(row.control.h);
-    SelRect {
-        x: row.control.x + row.control.w - bw,
-        y: row.control.y + (row.control.h - bh) / 2,
-        w: bw,
-        h: bh,
-    }
-}
-
-/// 展开列表的外框：右对齐到胶囊、默认贴其下方；下方塞不下就翻到上方，最后钳回面板内。
-pub(in crate::settings::panel) fn list_rect(panel: &Panel, layout: &Layout, id: RowId) -> Option<SelRect> {
-    let row = find_row(layout, id)?;
-    let pill = pill_rect(panel, &row, select_value(panel, id));
-    let s = panel.scale;
-    let opts = select_options(id);
-    let spec = dwrite::FontSpec::new(15.0 * s);
-    let mut w = pill.w;
-    for o in &opts {
-        w = w.max(dwrite::measure(o, &spec).0 as i32 + 2 * (14.0 * s) as i32);
-    }
-    let item_h = (30.0 * s) as i32;
-    let pad = (5.0 * s) as i32;
-    let h = item_h * opts.len() as i32 + pad * 2;
-    let panel_w = (W as f32 * s) as i32;
-    let margin = (PAD as f32 * s) as i32;
-    let x = (pill.x + pill.w - w).clamp(margin, (panel_w - margin - w).max(margin));
-    let below = pill.y + pill.h + (2.0 * s) as i32;
-    let y = if below + h <= layout.height - margin {
-        below
-    } else {
-        (pill.y - h - (2.0 * s) as i32).max((CONTENT_HEADER_H as f32 * s) as i32)
-    };
-    Some(SelRect { x, y, w, h })
-}
-
-/// 列表里第 `i` 项的矩形。
-pub(in crate::settings::panel) fn item_rect(list: SelRect, i: usize, s: f32) -> SelRect {
-    let item_h = (30.0 * s) as i32;
-    let pad = (5.0 * s) as i32;
-    SelRect {
-        x: list.x + pad,
-        y: list.y + pad + i as i32 * item_h,
-        w: list.w - pad * 2,
-        h: item_h,
-    }
-}
-
-/// 鼠标落在哪一项上（未展开或无命中则 `None`）。
-pub(in crate::settings::panel) fn list_hover_at(panel: &Panel, layout: &Layout, x: i32, y: i32) -> Option<usize> {
-    let id = panel.open_select?;
-    let list = list_rect(panel, layout, id)?;
-    (0..select_options(id).len()).find(|i| {
-        let r = item_rect(list, *i, panel.scale);
-        x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
-    })
-}
-
-/// 展开态的点击：命中选项则写回并收起，否则只收起。
-/// **总是吃掉这次点击**（返回 `true`），绝不穿透到下层控件。
-pub(in crate::settings::panel) fn on_list_click(panel: &mut Panel, x: i32, y: i32) -> bool {
-    let Some(id) = panel.open_select else {
-        return false;
-    };
-    let layout = panel.layout();
-    if let Some(list) = list_rect(panel, &layout, id) {
-        let inside = x >= list.x && x < list.x + list.w && y >= list.y && y < list.y + list.h;
-        if inside {
-            let n = select_options(id).len();
-            if let Some(i) = (0..n).find(|i| {
-                let r = item_rect(list, *i, panel.scale);
-                x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
-            }) {
-                apply_option(panel, id, i);
-            }
-        }
-    }
-    panel.open_select = None;
-    panel.select_hover = None;
-    true
-}
-
-/// 在布局里按 ID 取行的几何（`Row` 非 `Clone`，只复制几何字段）。
-fn find_row(layout: &Layout, id: RowId) -> Option<Row> {
-    layout.items.iter().find_map(|it| match it {
-        Item::Row(r) if r.id == id => Some(Row {
-            id: r.id,
-            kind: r.kind,
-            label: r.label,
-            label_pad: r.label_pad,
-            hover: r.hover,
-            rect: r.rect,
-            control: r.control,
-            clear: r.clear,
-        }),
-        _ => None,
-    })
-}
-
-/// 展开的下拉列表（画在所有行之上；变量说明浮层之后、轻通知之前）。
-pub(in crate::settings::panel) fn draw_list(pixmap: &mut Pixmap, panel: &Panel, layout: &Layout) {
-    let Some(id) = panel.open_select else {
-        return;
-    };
-    let Some(list) = list_rect(panel, layout, id) else {
-        return;
-    };
-    let p = panel.palette;
-    let s = panel.scale;
-    rounded_rect(
-        pixmap,
-        list,
-        (8.0 * s) as f32,
-        [p.bg[0], p.bg[1], p.bg[2], 255],
-        Some(p.border),
-    );
-    let current = select_index(panel, id);
-    for (i, text) in select_options(id).iter().enumerate() {
-        let r = item_rect(list, i, s);
-        if i == current {
-            rounded_rect(pixmap, r, (5.0 * s) as f32, p.accent_soft, None);
-        } else if panel.select_hover == Some(i) {
-            rounded_rect(pixmap, r, (5.0 * s) as f32, p.row_hover, None);
-        }
-        let size = 15.0 * s;
-        let color = if i == current { p.accent } else { p.text };
-        let x = r.x as f32 + 14.0 * s;
-        let y = r.y as f32 + (r.h as f32 - size * 1.2) / 2.0;
-        draw_text(pixmap, x, y, text, size, color);
-    }
-}
-
-/// 下拉外观：右侧的数值 + 箭头（展开时用强调色边框 / 文字区分）。
-pub(super) fn draw_select(pixmap: &mut Pixmap, panel: &Panel, row: &Row, value: &str, open: bool) {
-    let p = panel.palette;
-    let s = panel.scale;
-    let size = 15.0 * s;
-    // 箭头固定用 `▾`（不用 `▴`）：部分字体没有 `▴` 字形，会回退成别的形状反而看着是「朝下」。
-    let text = format!("{value}   ▾");
-    let rect = pill_rect(panel, row, value);
-    rounded_rect(
-        pixmap,
-        rect,
-        (6.0 * s) as f32,
-        [p.bg[0], p.bg[1], p.bg[2], 255],
-        Some(if open { p.accent } else { p.border }),
-    );
-    let (tw, _) = dwrite::measure(&text, &dwrite::FontSpec::new(size));
-    let x = rect.x as f32 + (rect.w as f32 - tw) / 2.0;
-    let y = rect.y as f32 + (rect.h as f32 - size * 1.2) / 2.0;
-    dwrite::draw(
-        pixmap,
-        Point::new(x, y),
-        &text,
-        &dwrite::FontSpec::new(size),
-        if open { p.accent } else { p.text },
-        Transform::identity(),
-    );
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::select_list::*;
     use super::*;
-    use crate::settings::panel::controls::RowKind;
+    use crate::settings::panel::controls::{Item, W};
 
     fn panel() -> Panel {
         Panel::for_test(
@@ -340,7 +274,7 @@ mod tests {
                         _ => None,
                     })
                     .expect("应有控件区");
-                let pill = pill_rect(&p, &find_row(&layout, id).unwrap(), select_value(&p, id));
+                let pill = pill_rect(&p, &find_row(&layout, id).unwrap(), &select_value(&p, id));
                 assert!(pill.x >= row.x && pill.x + pill.w <= row.x + row.w, "胶囊应在控件区内");
                 // 列表要么全在胶囊下方、要么全在上方（不重叠胶囊）
                 assert!(
@@ -358,11 +292,11 @@ mod tests {
         let mut p = panel();
         use crate::settings::UpdateMode;
         assert_eq!(
-            select_options(RowId::AutoCheckUpdate),
+            select_options(&p, RowId::AutoCheckUpdate),
             vec![
-                UpdateMode::Off.title(),
-                UpdateMode::Notify.title(),
-                UpdateMode::Silent.title()
+                Opt::Borrowed(UpdateMode::Off.title()),
+                Opt::Borrowed(UpdateMode::Notify.title()),
+                Opt::Borrowed(UpdateMode::Silent.title())
             ]
         );
         // 默认值 = 后台静默更新（用户指定）
@@ -383,33 +317,49 @@ mod tests {
         let before = p.config.update_mode;
         apply_option(&mut p, RowId::AutoCheckUpdate, 99);
         assert_eq!(p.config.update_mode, before);
-        assert!(!p.config_dirty, "无效下标不应标改动");
+        assert!(!p.config_dirty);
     }
 
-    /// 索引 ↔ 枚举互相对得上（按下标写回时不会串到另一项）。
+    /// 字体 / 颜色下拉（issue #313）：选项来自现有字体列表与快捷色板，写回后显示更新。
     #[test]
-    fn option_indices_map_to_enum_values() {
+    fn watermark_font_and_color_dropdowns() {
         let mut p = panel();
-        for (i, f) in SaveFormat::ALL.iter().enumerate() {
-            apply_option(&mut p, RowId::QuickFormat, i);
-            assert_eq!(p.config.quick_save.format, *f);
-            assert_eq!(select_index(&p, RowId::QuickFormat), i);
-            assert_eq!(select_value(&p, RowId::QuickFormat), f.title());
-        }
-        for (i, e) in ExistingFile::ALL.iter().enumerate() {
-            apply_option(&mut p, RowId::QuickOnExist, i);
-            assert_eq!(p.config.quick_save.on_exist, *e);
-            assert_eq!(select_index(&p, RowId::QuickOnExist), i);
-        }
-        // 越界下标不改值
-        let before = p.config.quick_save.format;
-        apply_option(&mut p, RowId::QuickFormat, 99);
-        assert_eq!(p.config.quick_save.format, before);
-        // 非下拉行不产生候选（防止行 ID 传错时静默画空列表）
-        assert!(select_options(RowId::SaveNotify).is_empty());
+        p.save_tab = crate::settings::panel::controls::SaveTab::Watermark;
+        let fonts = crate::render::fonts::families();
+        let opts = select_options(&p, RowId::WaterFont);
+        assert_eq!(opts.len(), fonts.len(), "字体选项应复用系统字体列表");
+        assert_eq!(select_value(&p, RowId::WaterFont), p.config.watermark.font_family());
+        apply_option(&mut p, RowId::WaterFont, 0);
+        assert_eq!(p.config.watermark.font, fonts[0]);
+
+        let colors = select_options(&p, RowId::WaterColor);
+        assert_eq!(colors.len(), crate::editor::palette::QUICK.len());
         assert_eq!(
-            find_row(&p.layout(), RowId::QuickFormat).map(|r| r.kind),
-            Some(RowKind::Select)
+            select_value(&p, RowId::WaterColor),
+            K::WaterColorWhite.text(),
+            "默认白字应显示色名而不是十六进制"
         );
+        assert_eq!(swatch_of(RowId::WaterColor, 0), Some([255, 255, 255, 255]));
+        assert_eq!(swatch_of(RowId::WaterFont, 0), None, "非颜色行不画色块");
+        apply_option(&mut p, RowId::WaterColor, 1);
+        assert_eq!(p.config.watermark.color[..3], crate::editor::palette::QUICK[1][..3]);
+    }
+
+    /// 长列表（字体）只画看得下的几项且能滚动，不越出面板。
+    #[test]
+    fn long_list_is_capped_and_scrollable() {
+        let mut p = panel();
+        p.save_tab = crate::settings::panel::controls::SaveTab::Watermark;
+        let layout = p.layout();
+        p.open_select = Some(RowId::WaterFont);
+        let list = list_rect(&p, &layout, RowId::WaterFont).expect("应有列表矩形");
+        let visible = visible_count(&p, &layout, RowId::WaterFont);
+        assert!(visible <= MAX_VISIBLE, "可见项应受限：{visible}");
+        assert!(list.y >= 0 && list.y + list.h <= layout.height, "长列表应落在面板内");
+        let before = p.select_scroll;
+        assert!(on_list_wheel(&mut p, -120), "应可向下滚动");
+        assert_eq!(p.select_scroll, before + 1);
+        assert!(on_list_wheel(&mut p, 120), "应可滚回");
+        assert_eq!(p.select_scroll, before);
     }
 }

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! 「保存」页（OUT-2 / ADR 0041）：快速保存设置的行级逻辑——预览文本、行绘制分发、
 //! 点击分发（开关 / 目录选择 / 输入框 / 下拉 / 按钮）。
-//! 三个真下拉在 `select`，变量说明浮层在 `help`，输入框本体在 `super::textbox`。
+//! 三个真下拉中，数据层（选项表 / 索引 / 写回）在 `select`，列表几何与绘制在 `select_list`；
+//! 变量说明浮层在 `help`，输入框本体在 `super::textbox`。
 
 use std::path::Path;
 
@@ -18,12 +19,13 @@ use super::draw::draw_text;
 
 mod help;
 mod select;
+mod select_list;
 
 pub(super) use help::draw_help;
-pub(super) use select::{draw_list, list_hover_at, on_list_click};
+pub(super) use select_list::{draw_list, list_hover_at, on_list_click, on_list_wheel};
 // 只给 `render_tests` 算下拉列表矩形用（绘制 / 命中共用同一份几何）
 #[cfg(test)]
-pub(super) use select::list_rect;
+pub(super) use select_list::list_rect;
 
 /// 保存目录（展开 `%VAR%` 后的显示文本；目录段支持变量是给迁移来的旧配置用的）。
 pub(super) fn dir_text(panel: &Panel) -> String {
@@ -48,10 +50,16 @@ pub(super) fn preview(panel: &Panel) -> String {
 pub(super) fn draw(pixmap: &mut Pixmap, panel: &Panel, row: &Row) {
     match row.id {
         // 下拉行：保存页的格式 / 同名策略、通用页的界面语言（I18N-1 / ADR 0047）、
-        // 关于页的更新模式（SYS-7 / ADR 0061）
-        RowId::QuickFormat | RowId::QuickOnExist | RowId::Lang | RowId::AutoCheckUpdate => {
+        // 关于页的更新模式（SYS-7 / ADR 0061）、水印页的字体 / 颜色（issue #313）
+        RowId::QuickFormat
+        | RowId::QuickOnExist
+        | RowId::Lang
+        | RowId::AutoCheckUpdate
+        | RowId::WaterFont
+        | RowId::WaterColor => {
             let open = panel.open_select == Some(row.id);
-            select::draw_select(pixmap, panel, row, select::select_value(panel, row.id), open);
+            let value = select::select_value(panel, row.id);
+            select_list::draw_select(pixmap, panel, row, &value, open);
         }
         // 保存位置：目录靠资源管理器选，这里只显示（尾部截断，保住末级目录名）
         RowId::QuickDir => draw_tail_value(pixmap, panel, row, &dir_text(panel)),
@@ -101,7 +109,7 @@ pub(super) fn on_click(panel: &mut Panel, id: RowId) -> bool {
             panel.config_dirty = true;
         }
         // 文件名模板：点进去编辑（可含变量，不含扩展名）
-        RowId::QuickName => super::textbox::begin(panel),
+        RowId::QuickName => super::textbox::begin(panel, id),
         // 保存位置：用资源管理器选目录（ADR 0041：路径不靠手打）
         RowId::QuickDir => {
             let current = Path::new(&dir_text(panel)).to_path_buf();
@@ -111,9 +119,18 @@ pub(super) fn on_click(panel: &mut Panel, id: RowId) -> bool {
             }
         }
         // 下拉：点开列表（再点一次收起），选项由 `on_list_click` 写回
-        RowId::QuickFormat | RowId::QuickOnExist | RowId::Lang | RowId::AutoCheckUpdate => {
+        RowId::QuickFormat
+        | RowId::QuickOnExist
+        | RowId::Lang
+        | RowId::AutoCheckUpdate
+        | RowId::WaterFont
+        | RowId::WaterColor => {
             panel.open_select = if panel.open_select == Some(id) { None } else { Some(id) };
             panel.select_hover = None;
+            panel.select_scroll = 0;
+            if panel.open_select.is_some() {
+                select_list::scroll_to_selected(panel, id);
+            }
         }
         // 预览行：**纯展示**，点击什么也不做（弹资源管理器只走「打开文件夹」按钮；
         // ADR 0041 修订：曾经点预览会打开目录/定位上一张，误点代价大且不是用户预期）。

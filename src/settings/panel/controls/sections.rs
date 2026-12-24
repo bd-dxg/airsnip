@@ -8,17 +8,19 @@ use crate::overlay::geometry::SelRect;
 
 use super::toolbar_layout::toolbar_rows;
 use super::{
-    CELLPAD, GRID_GAP, H, Item, KEY_ROW_H, KeyGroup, KeyRowSpec, NAV_W, PAD, QR_ROW_H, ROW_H, RowId, RowKind, Section,
-    TAB_H, TAB_PAD, W, mk_key_cell, mk_row, mk_row_tall, mk_row_wide, rows_of,
+    CELLPAD, GRID_GAP, H, Item, KEY_ROW_H, KeyGroup, KeyRowSpec, NAV_W, PAD, QR_ROW_H, ROW_H, RowId, RowKind, SaveTab,
+    Section, TabId, W, mk_key_cell, mk_row, mk_row_tall, mk_row_wide, rows_of, save_tab_specs, tab_bar,
 };
 
 /// 指定分类的内容行（`group` 只影响快捷键页：画哪一组的键帽；
-/// `bar` 回传子页签分段控件的外框）。
+/// `save_tab` 只影响保存页：画「保存」还是「预设水印」子页）。
+/// `bar` 回传子页签分段控件的外框。
 pub(super) fn section_rows(
     section: Section,
     y0: i32,
     s: f32,
     group: KeyGroup,
+    save_tab: SaveTab,
     bar: &mut Option<SelRect>,
     items: &mut Vec<Item>,
 ) {
@@ -108,7 +110,10 @@ pub(super) fn section_rows(
         }
         Section::Toolbar => toolbar_rows(y, s, items),
         Section::Hotkeys => hotkey_rows(y0, s, group, bar, items),
-        Section::Save => save_rows(y, s, items),
+        Section::Save => match save_tab {
+            SaveTab::Save => save_rows(y0, s, bar, items),
+            SaveTab::Watermark => watermark_rows(y0, s, bar, items),
+        },
         Section::Appearance => {
             push(
                 RowId::ThemeFollow,
@@ -167,34 +172,9 @@ fn hotkey_rows(y0: i32, s: f32, group: KeyGroup, bar: &mut Option<SelRect>, item
     let row_h = (KEY_ROW_H as f32 * s) as i32;
     // 单元格左缘让出 CELLPAD，使单元格内标签与整行标签（NAV_W+PAD）对齐
     let cell_x0 = nav_w + pad - cellpad;
-    // 子页签：三等分等宽单元格拼成一条分段控件（外框由 `draw` 统一画）
-    let tab_h = (TAB_H as f32 * s) as i32;
-    let tab_pad = (TAB_PAD as f32 * s) as i32;
-    let spec = crate::render::text::FontSpec::new(15.0 * s);
-    let mut max_text = 0f32;
-    for g in KeyGroup::ALL {
-        max_text = max_text.max(crate::render::text::measure(g.title(), &spec).0);
-    }
-    let tab_w = max_text as i32 + tab_pad * 2;
-    let bar_w = tab_w * KeyGroup::ALL.len() as i32;
-    for (i, g) in KeyGroup::ALL.iter().enumerate() {
-        let x = cell_x0 + i as i32 * tab_w;
-        items.push(Item::Tab(super::Tab {
-            group: *g,
-            rect: SelRect {
-                x,
-                y: y0,
-                w: tab_w,
-                h: tab_h,
-            },
-        }));
-    }
-    *bar = Some(SelRect {
-        x: cell_x0,
-        y: y0,
-        w: bar_w,
-        h: tab_h,
-    });
+    // 子页签：等宽单元格拼成一条分段控件（外框由 `draw` 统一画）
+    let specs: Vec<(TabId, &'static str)> = KeyGroup::ALL.iter().map(|g| (TabId::Key(*g), g.title())).collect();
+    let y0 = tab_bar(y0, s, &specs, bar, items);
     let rows: Vec<&KeyRowSpec> = rows_of(group).collect();
     let cols = 2usize;
     let cell_w = (w - pad + cellpad - cell_x0 - gap * (cols as i32 - 1)) / cols as i32;
@@ -202,7 +182,7 @@ fn hotkey_rows(y0: i32, s: f32, group: KeyGroup, bar: &mut Option<SelRect>, item
         let col = (i % cols) as i32;
         let row = (i / cols) as i32;
         let x = cell_x0 + col * (cell_w + gap);
-        let y = y0 + tab_h + row * row_h;
+        let y = y0 + row * row_h;
         items.push(Item::Row(mk_key_cell(spec.id, spec.label.text(), x, y, cell_w, s)));
     }
     // 底部两行**固定锚在内容区右下角**（ADR 0041）：三组行数不同（2/3/6 行），
@@ -223,7 +203,10 @@ fn hotkey_rows(y0: i32, s: f32, group: KeyGroup, bar: &mut Option<SelRect>, item
 /// 「保存」页（OUT-2 / ADR 0041）：快速保存设置。
 /// 路径拆成两段——**目录靠资源管理器选**（只读一行，点击即弹文件夹选择器），
 /// **文件名才可手改**（可含变量）。
-fn save_rows(mut y: i32, s: f32, items: &mut Vec<Item>) {
+/// issue #313 起顶部拆成「保存 / 水印」两个子页签，原内容在「保存」子页。
+fn save_rows(y0: i32, s: f32, bar: &mut Option<SelRect>, items: &mut Vec<Item>) {
+    let specs = save_tab_specs();
+    let mut y = tab_bar(y0, s, &specs, bar, items);
     let push = |id: RowId, kind: RowKind, label: &'static str, y: &mut i32, items: &mut Vec<Item>| {
         items.push(Item::Row(mk_row(id, kind, label, *y, s)));
         *y += (ROW_H as f32 * s) as i32;
@@ -256,6 +239,36 @@ fn save_rows(mut y: i32, s: f32, items: &mut Vec<Item>) {
     );
     push(RowId::SaveOpenFolder, RowKind::Button, "", &mut y, items);
     push(RowId::VarHelp, RowKind::Button, "", &mut y, items);
+}
+
+/// 「保存 · 预设水印」子页（issue #313）：四角文本框 + 字体 / 颜色 / 黑底不透明度 + 占位符提示。
+fn watermark_rows(y0: i32, s: f32, bar: &mut Option<SelRect>, items: &mut Vec<Item>) {
+    let specs = save_tab_specs();
+    let mut y = tab_bar(y0, s, &specs, bar, items);
+    let wide = |id: RowId, label: &'static str, y: &mut i32, items: &mut Vec<Item>| {
+        let spec = crate::render::text::FontSpec::new(16.0 * s);
+        let (lw, _) = crate::render::text::measure(label, &spec);
+        items.push(Item::Row(mk_row_wide(id, RowKind::TextInput, label, lw, *y, s)));
+        *y += (ROW_H as f32 * s) as i32;
+    };
+    wide(RowId::WaterTopLeft, K::WaterTopLeft.text(), &mut y, items);
+    wide(RowId::WaterTopRight, K::WaterTopRight.text(), &mut y, items);
+    wide(RowId::WaterBottomLeft, K::WaterBottomLeft.text(), &mut y, items);
+    wide(RowId::WaterBottomRight, K::WaterBottomRight.text(), &mut y, items);
+    let push = |id: RowId, kind: RowKind, label: &'static str, y: &mut i32, items: &mut Vec<Item>| {
+        items.push(Item::Row(mk_row(id, kind, label, *y, s)));
+        *y += (ROW_H as f32 * s) as i32;
+    };
+    push(RowId::WaterFont, RowKind::Select, K::WaterFont.text(), &mut y, items);
+    push(RowId::WaterColor, RowKind::Select, K::WaterColor.text(), &mut y, items);
+    push(
+        RowId::WaterBgAlpha,
+        RowKind::Slider,
+        K::WaterBgAlpha.text(),
+        &mut y,
+        items,
+    );
+    push(RowId::WaterHint, RowKind::Readonly, K::WaterHint.text(), &mut y, items);
 }
 
 #[cfg(test)]

@@ -41,6 +41,7 @@ impl App {
             quick_save_modifiers: self.config.hotkey.quick_save_modifiers,
             // 快速保存配置（模板 / 格式 / 同名策略 / 通知与剪贴板开关）
             quick_save: self.config.quick_save.clone(),
+            watermark: self.config.watermark.clone(),
             visibility: self.config.toolbar.clone(),
             confirm_cancel: self.config.confirm_cancel,
             // 贴图键（覆盖层内贴选区，默认 F3；ADR 0019：可改为鼠标键）

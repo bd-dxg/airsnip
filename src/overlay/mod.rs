@@ -17,6 +17,7 @@ mod annotate;
 mod badgemenu;
 mod cancel_hint;
 mod control;
+mod corner_water;
 mod cursor;
 mod delete;
 mod fade;
@@ -147,6 +148,10 @@ pub struct Overlay {
     color_picker: bool,
     /// 水印状态（EDT-23）：**不跨截图记忆**，每次都是初始值（见 `water::WaterState::default`）。
     water: water::WaterState,
+    /// 自动水印预设（issue #313）：截图会话开始时从配置快照拷来。
+    watermark: crate::settings::WatermarkPreset,
+    /// 本次会话是否已贴过自动水印（贴一次；初始水印不进撤销栈）。
+    corner_seeded: bool,
     /// 保存偏好（OUT-2）：文件名模板、上次格式与上次目录。
     save: crate::settings::SavePrefs,
     /// 当前色块下标（0..SWATCH_COUNT，EDT-7）：`SOLID_COUNT` 及以上是渐变色块（EDT-19）。

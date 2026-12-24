@@ -41,6 +41,33 @@ pub(in crate::overlay) fn draw_frame(pixmap: &mut Pixmap, obj: &Object, ui: Ui) 
         }
         return;
     }
+    // 角落自动水印（issue #313）：只画虚线包围框，不提供任何拖拽 / 缩放手柄
+    if let Kind::CornerWatermark { a, b, .. } = &obj.kind {
+        let (x0, y0) = (a.x.min(b.x) + 0.5, a.y.min(b.y) + 0.5);
+        let (x1, y1) = (a.x.max(b.x) - 0.5, a.y.max(b.y) - 0.5);
+        let mut edge = PathBuilder::new();
+        edge.move_to(x0, y0);
+        edge.line_to(x1, y0);
+        edge.line_to(x1, y1);
+        edge.line_to(x0, y1);
+        edge.close();
+        if let Some(path) = edge.finish() {
+            let stroke = Stroke {
+                width: ui.f(1.0),
+                ..Default::default()
+            };
+            pixmap.stroke_path(&path, &paint([0, 0, 0, 120]), &stroke, Transform::identity(), None);
+        }
+        for (a, b) in [
+            (Point::new(x0, y0), Point::new(x1, y0)),
+            (Point::new(x1, y0), Point::new(x1, y1)),
+            (Point::new(x1, y1), Point::new(x0, y1)),
+            (Point::new(x0, y1), Point::new(x0, y0)),
+        ] {
+            dashed_line(pixmap, a, b, ui);
+        }
+        return;
+    }
     // EDT-23 水印：包围框与八向手柄跟着角度转，顶边外上方多一个旋转手柄
     if let Some(wf) = water_frame(obj) {
         draw_water_frame(pixmap, &wf, ui);

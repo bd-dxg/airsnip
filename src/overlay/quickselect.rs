@@ -146,6 +146,8 @@ impl Overlay {
         self.set_selected(None);
         self.phase = Phase::Adjusting;
         self.set_selection(Some(sel));
+        // 全屏 / 上次区域 = 选区确认：贴自动水印（issue #313）
+        self.seed_corner_watermarks();
         self.repaint_snap(candidate, None, [window, None], true);
         self.apply_cursor_now(self.hwnd);
     }

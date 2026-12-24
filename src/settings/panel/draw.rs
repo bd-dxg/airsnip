@@ -118,8 +118,11 @@ fn draw_nav_item(pixmap: &mut Pixmap, panel: &Panel, sec: Section, idx: usize) {
 fn draw_tab(pixmap: &mut Pixmap, panel: &Panel, tab: &super::controls::Tab) {
     let p = panel.palette;
     let s = panel.scale;
-    let selected = panel.hotkey_group == tab.group;
-    let hovered = panel.tab_hover == Some(tab.group);
+    let selected = match tab.id {
+        super::controls::TabId::Key(g) => panel.hotkey_group == g,
+        super::controls::TabId::Save(t) => panel.save_tab == t,
+    };
+    let hovered = panel.tab_hover == Some(tab.id);
     let inset = (super::controls::TAB_INSET as f32 * s) as i32;
     let pill = SelRect {
         x: tab.rect.x + inset,
@@ -133,7 +136,7 @@ fn draw_tab(pixmap: &mut Pixmap, panel: &Panel, tab: &super::controls::Tab) {
         rounded_rect(pixmap, pill, (6.0 * s) as f32, p.row_hover, None);
     }
     let size = 15.0 * s;
-    let title = tab.group.title();
+    let title = tab.id.title();
     let (tw, _) = dwrite::measure(title, &dwrite::FontSpec::new(size));
     let x = tab.rect.x as f32 + (tab.rect.w as f32 - tw) / 2.0;
     let y = tab.rect.y as f32 + (tab.rect.h as f32 - size * 1.2) / 2.0;
@@ -189,8 +192,9 @@ fn draw_row(pixmap: &mut Pixmap, panel: &Panel, row: &super::controls::Row, idx:
         RowKind::Button => super::link::draw_button(pixmap, panel, row, hovered),
         RowKind::Qr => super::reward::draw_block(pixmap, panel, row),
         // OUT-2 / ADR 0041：路径模板输入框、格式 / 同名下拉、预览行
-        RowKind::TextInput => super::textbox::draw(pixmap, panel),
+        RowKind::TextInput => super::textbox::draw(pixmap, panel, row),
         RowKind::Select => super::savepage::draw(pixmap, panel, row),
+        RowKind::Slider => super::waterpage::draw_slider(pixmap, panel, row),
     }
 }
 

@@ -163,8 +163,12 @@ impl Overlay {
         let Some(i) = self.selected else {
             return;
         };
-        // 效果类（模糊 / 聚光）不画描边，颜色无意义（与 `style_selected` 一致）
-        if matches!(self.doc.objects()[i].kind, Kind::Blur { .. } | Kind::Glow { .. }) {
+        // 效果类（模糊 / 聚光）不画描边，颜色无意义（与 `style_selected` 一致）；
+        // 角落自动水印（issue #313）颜色由设置页决定，不随取色拖动变
+        if matches!(
+            self.doc.objects()[i].kind,
+            Kind::Blur { .. } | Kind::Glow { .. } | Kind::CornerWatermark { .. }
+        ) {
             return;
         }
         let before = self.selected_clip();

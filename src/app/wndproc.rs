@@ -251,6 +251,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     app.config.picker_format = f;
                     changed = true;
                 }
+                // 本次滚轮调过自动水印字号的话，记住它（issue #313）：下次截图沿用
+                if let Some(r) = crate::settings::watermark::font_ratio_take() {
+                    app.config.watermark.font_ratio = r;
+                    changed = true;
+                }
                 if changed {
                     app.config.save();
                 }
