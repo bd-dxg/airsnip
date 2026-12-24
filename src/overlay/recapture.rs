@@ -113,6 +113,8 @@ impl Overlay {
         self.obj_drag = None;
         self.drag = None;
         self.selection = None;
+        // 自动水印预设（issue #313）：重新截图后允许在新选区上重新贴
+        self.corner_seeded = false;
         // 窗口吸附（CAP-6 / ADR 0037）：旧候选作废（整屏重绘会一并擦掉）
         self.snap = super::snap::Snap::default();
         self.bar = None;

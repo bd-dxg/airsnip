@@ -14,6 +14,10 @@ impl super::super::Overlay {
             return;
         };
         self.set_selected(Some(index));
+        // 角落自动水印（issue #313）：固定在角落，不可拖动 / 缩放（只选中不进入拖动）
+        if matches!(obj.kind, Kind::CornerWatermark { .. }) {
+            return;
+        }
         self.doc.begin();
         // 旋转 / 平铺移动 / 水印缩放都靠低分辨率预览换帧率（见 `drag_water::wants_low_res`）：
         // 脏区都是整个选区，且缩放会让内容块缓存逐帧失效
@@ -168,8 +172,12 @@ impl super::super::Overlay {
         let changed = {
             let obj = &mut self.doc.objects_mut()[i];
             let mut changed = false;
-            // 颜色 / 渐变（EDT-7 / EDT-19）：模糊（效果）与聚光（亮度还原）不画涂色，颜色对其无意义
-            if !matches!(obj.kind, Kind::Blur { .. } | Kind::Glow { .. }) {
+            // 颜色 / 渐变（EDT-7 / EDT-19）：模糊（效果）与聚光（亮度还原）不画涂色，颜色对其无意义；
+            // 角落自动水印（issue #313）的颜色由设置页决定，工具栏改色不作用于它
+            if !matches!(
+                obj.kind,
+                Kind::Blur { .. } | Kind::Glow { .. } | Kind::CornerWatermark { .. }
+            ) {
                 match gradient {
                     // 渐变色块：只给能涂渐变的类型；文本 / 荧光笔保持纯色（它们自己的颜色不被覆盖）
                     Some(g) if super::super::annotate::style::kind_supports_gradient(&obj.kind) => {

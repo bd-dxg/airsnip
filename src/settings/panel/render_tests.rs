@@ -82,7 +82,7 @@ fn hotkey_tabs_text_is_visible() {
                 assert!(
                     colors.len() >= 3,
                     "{theme:?} 下 {:?} 页签看不到文字（区域内只有 {} 种颜色）",
-                    tab.group,
+                    tab.id,
                     colors.len()
                 );
                 checked += 1;

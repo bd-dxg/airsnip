@@ -7,7 +7,7 @@ use crate::overlay::geometry::SelRect;
 
 use super::{
     CELLPAD, CLEAR_BTN, CLEAR_GAP, CONTENT_HEADER_H, H, HOVER_PAD, INPUT_H, Item, KEY_ROW_H, KEYCAP_H, KEYCAP_W,
-    KeyGroup, Layout, NAV_H, NAV_W, PAD, ROW_H, Row, RowId, RowKind, Section, TOGGLE_W, W, sections,
+    KeyGroup, Layout, NAV_H, NAV_W, PAD, ROW_H, Row, RowId, RowKind, SaveTab, Section, TOGGLE_W, W, sections,
 };
 
 /// 内容区 [left, right] 外扩 `HOVER_PAD` 得到悬停高亮矩形（四周留出内边距）。
@@ -150,13 +150,19 @@ pub(super) fn mk_toggle_cell(id: RowId, label: &'static str, x: i32, y: i32, w: 
 
 /// 构建布局：导航项 + 当前节内容；高度固定为 `H`（内容更高时按内容兜底）。
 /// 快捷键页的键帽只画 `KeyGroup::Capture`（测试与不关心子页签的调用方用这个）；
-/// 面板要用 `layout_with` 把当前组传进去。
+/// 面板要用 `layout_full` 把当前组与保存页子页签传进去。
 pub fn layout(section: Section, scale: f32) -> Layout {
-    layout_with(section, scale, KeyGroup::Capture)
+    layout_full(section, scale, KeyGroup::Capture, SaveTab::Save)
 }
 
-/// 带「当前子页签」的布局（设置面板用）。
+/// 带快捷键子页签的布局（仅测试用）。
+#[cfg(test)]
 pub fn layout_with(section: Section, scale: f32, group: KeyGroup) -> Layout {
+    layout_full(section, scale, group, SaveTab::Save)
+}
+
+/// 带「当前子页签」的布局（设置面板用）：快捷键组的当前页 + 保存页的当前子页。
+pub fn layout_full(section: Section, scale: f32, group: KeyGroup, save_tab: SaveTab) -> Layout {
     let s = scale;
     let mut items = Vec::new();
     for sec in Section::ALL {
@@ -164,24 +170,42 @@ pub fn layout_with(section: Section, scale: f32, group: KeyGroup) -> Layout {
     }
     // 内容区高度：各行伸到最底部的像素（行坐标已经是相对面板左上角的绝对值，
     // 含节标题偏移，因此**不再叠加** `CONTENT_HEADER_H`；否则固定在底部的行会被算两遍）。
-    // 快捷键页取三组里**最高**的那组，否则切组时窗口会高度跳动。
+    // 快捷键页取三组里**最高**的那组，保存页取两个子页（保存 / 水印）里最高者，
+    // 否则切页签时窗口会高度跳动。
     let mut max_content = 0i32;
     for sec in Section::ALL {
-        for g in KeyGroup::ALL {
-            let mut rows = Vec::new();
-            sections::section_rows(sec, (CONTENT_HEADER_H as f32 * s) as i32, s, g, &mut None, &mut rows);
-            let bottom = rows
-                .iter()
-                .filter_map(|it| match it {
-                    Item::Row(r) => Some(r.rect.y + r.rect.h),
-                    Item::Tab(t) => Some(t.rect.y + t.rect.h),
-                    _ => None,
-                })
-                .max()
-                .unwrap_or(0);
-            max_content = max_content.max(bottom);
-            if sec != Section::Hotkeys {
-                break; // 其余页与子页签无关，只算一次
+        let groups: Vec<KeyGroup> = if sec == Section::Hotkeys {
+            KeyGroup::ALL.to_vec()
+        } else {
+            vec![KeyGroup::Capture]
+        };
+        let tabs: Vec<SaveTab> = if sec == Section::Save {
+            SaveTab::ALL.to_vec()
+        } else {
+            vec![SaveTab::Save]
+        };
+        for g in &groups {
+            for st in &tabs {
+                let mut rows = Vec::new();
+                sections::section_rows(
+                    sec,
+                    (CONTENT_HEADER_H as f32 * s) as i32,
+                    s,
+                    *g,
+                    *st,
+                    &mut None,
+                    &mut rows,
+                );
+                let bottom = rows
+                    .iter()
+                    .filter_map(|it| match it {
+                        Item::Row(r) => Some(r.rect.y + r.rect.h),
+                        Item::Tab(t) => Some(t.rect.y + t.rect.h),
+                        _ => None,
+                    })
+                    .max()
+                    .unwrap_or(0);
+                max_content = max_content.max(bottom);
             }
         }
     }
@@ -192,6 +216,7 @@ pub fn layout_with(section: Section, scale: f32, group: KeyGroup) -> Layout {
         (CONTENT_HEADER_H as f32 * s) as i32,
         s,
         group,
+        save_tab,
         &mut tab_bar,
         &mut items,
     );

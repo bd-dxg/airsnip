@@ -9,6 +9,8 @@ impl crate::overlay::Overlay {
         if self.doc.undo() {
             self.selected = None; // 索引已变，控制柄不再对应
             self.refresh_toolbar(); // 选中文本对象消失时第二行随之收起（EDT-4）
+            self.reanchor_corner_watermarks();
+            self.sync_corner_ratio_store();
             self.repaint_after_history();
         }
     }
@@ -18,7 +20,20 @@ impl crate::overlay::Overlay {
         if self.doc.redo() {
             self.selected = None;
             self.refresh_toolbar();
+            self.reanchor_corner_watermarks();
+            self.sync_corner_ratio_store();
             self.repaint_after_history();
+        }
+    }
+
+    /// 撤销 / 重做后角落水印的字号比例可能回到旧值：同步回预设存储（`font_ratio_store`），
+    /// 否则下次截图仍沿用被撤销掉的那个比例。
+    fn sync_corner_ratio_store(&self) {
+        if let Some(r) = self.doc.objects().iter().find_map(|o| match &o.kind {
+            crate::editor::Kind::CornerWatermark { font_ratio, .. } => Some(*font_ratio),
+            _ => None,
+        }) {
+            crate::settings::watermark::font_ratio_store(r);
         }
     }
 

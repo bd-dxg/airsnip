@@ -22,6 +22,7 @@ mod textbox;
 mod theme_watch;
 mod toolbar_page;
 mod update;
+mod waterpage;
 mod widgets;
 mod window;
 
@@ -77,8 +78,14 @@ pub struct Panel {
     pub(super) var_help: bool,
     /// 快捷键页当前的子页签（ADR 0041）：纯视图状态，不落配置。
     pub(super) hotkey_group: controls::KeyGroup,
+    /// 「保存」页当前的子页签（issue #313）：保存 / 水印，纯视图状态。
+    pub(super) save_tab: controls::SaveTab,
     /// 子页签悬停项（与行悬停分开：页签不是行）。
-    pub(super) tab_hover: Option<controls::KeyGroup>,
+    pub(super) tab_hover: Option<controls::TabId>,
+    /// 下拉列表当前滚动偏移（字体列表可能几百项，只画看得下的几项）。
+    pub(super) select_scroll: usize,
+    /// 正在拖动的滑杆行（issue #313：底色不透明度）；松手清空。
+    pub(super) drag_row: Option<controls::RowId>,
     /// 展开中的下拉列表（OUT-2 / ADR 0041）：`格式` / `如果文件存在`。
     /// 有值时点击**只**用于选选项或关闭，绝不穿透到其它控件。
     pub(super) open_select: Option<controls::RowId>,
@@ -99,7 +106,7 @@ impl Panel {
     /// 当前页的布局（带快捷键页当前子页签）：绘制、命中、高度全走这一份，
     /// 避免「画的是 A 组、点的是 B 组」这种错位。
     pub(super) fn layout(&self) -> controls::Layout {
-        controls::layout_with(self.section, self.scale, self.hotkey_group)
+        controls::layout_full(self.section, self.scale, self.hotkey_group, self.save_tab)
     }
 
     /// 测试用：不依赖窗口的 `Panel`（离屏渲染与控件逻辑的用例共用）。
@@ -122,7 +129,10 @@ impl Panel {
             editing: None,
             var_help: false,
             hotkey_group: controls::KeyGroup::Capture,
+            save_tab: controls::SaveTab::Save,
             tab_hover: None,
+            select_scroll: 0,
+            drag_row: None,
             open_select: None,
             select_hover: None,
             preview_time: crate::output::quick::TimeParts::now(),
@@ -169,7 +179,10 @@ pub fn run(app: &mut App) {
         editing: None,
         var_help: false,
         hotkey_group: controls::KeyGroup::Capture,
+        save_tab: controls::SaveTab::Save,
         tab_hover: None,
+        select_scroll: 0,
+        drag_row: None,
         open_select: None,
         select_hover: None,
         preview_time: crate::output::quick::TimeParts::now(),
@@ -297,6 +310,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_MOUSEMOVE => {
             let x = (lparam.0 & 0xFFFF) as u16 as i16 as i32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
+            // 滑杆拖动中（issue #313）：按鼠标 x 更新值并重绘；
+            // 左键已松开（窗口外松手收不到 WM_LBUTTONUP）则自动结束拖动
+            if panel.drag_row.is_some() && wparam.0 & 0x0001 != 0 {
+                waterpage::drag(panel, x);
+                window::repaint_full(hwnd, panel);
+                return LRESULT(0);
+            }
+            if panel.drag_row.is_some() {
+                panel.drag_row = None;
+            }
             let (nav_hover, hover) = panel.hover_at(x, y);
             // 下拉列表展开时行悬停无意义（改跟选项悬停，否则下层行会跟着亮）。
             // **比较也要用过滤后的值**：否则面板里存的是 `None`、每次比到 `Some(..)` 都算「变了」，
@@ -327,6 +350,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             panel.on_click(x, y);
             panel.fit_window(hwnd);
             window::repaint_full(hwnd, panel);
+            LRESULT(0)
+        }
+        WM_LBUTTONUP => {
+            panel.drag_row = None;
+            LRESULT(0)
+        }
+        // 下拉列表展开时的滚轮（issue #313：字体列表可能几百项）
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam.0 >> 16) & 0xFFFF) as u16 as i16;
+            if savepage::on_list_wheel(panel, delta) {
+                window::repaint_full(hwnd, panel);
+            }
             LRESULT(0)
         }
         // PrintScreen（VK_SNAPSHOT）系统只派发松键消息、不派发按下消息，

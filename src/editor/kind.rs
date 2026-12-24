@@ -12,7 +12,7 @@ use crate::editor::water;
 use super::geom::{Bounds, Point, arrow_head_len, lerp};
 use super::number::Badge;
 use super::style::Style;
-use super::water::WaterContent;
+use super::water::{WaterContent, WaterCorner};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     /// EDT-1 矩形：对角两点；`radius` 圆角半径；`filled` 是否填充（描边始终绘制）。
@@ -104,6 +104,28 @@ pub enum Kind {
         shift: Point,
         content: Arc<WaterContent>,
     },
+    /// 自动水印预设贴上的角落水印（issue #313）：位置由选区角落 + 固定比例算出，
+    /// 不可拖动 / 旋转 / 缩放 / 调透明度；字号比例用鼠标悬停滚轮调。`a`/`b` 是最终黑底框（画布坐标），
+    /// 选区平移 / 缩放时由覆盖层重新算（`render::corner::layout`）。
+    CornerWatermark {
+        /// 贴在哪一角（选区内边距由图幅短边比例算）。
+        corner: WaterCorner,
+        /// 黑底圆角矩形的对角点（画布坐标）。
+        a: Point,
+        b: Point,
+        /// 已求值的静态文字（`{datetime}` 已在截图时替换）。
+        text: Arc<str>,
+        /// 字体族名。
+        font_family: Arc<str>,
+        /// 已解析字号（画布像素，含过长自动缩小）。
+        size: f32,
+        /// 字号比例（图幅短边 × 比例）：选区变动重新算时沿用，不随配置漂移。
+        font_ratio: f32,
+        /// 折行宽度：`None` = 不折行；过长时先缩字号再换行。
+        wrap: Option<f32>,
+        /// 黑底不透明度 0..=1（文字颜色在 `style.color`）。
+        bg_alpha: f32,
+    },
 }
 
 impl Kind {
@@ -130,7 +152,8 @@ impl Kind {
             | Kind::Line { .. }
             | Kind::Ellipse { .. }
             | Kind::Freehand { .. }
-            | Kind::Watermark { .. } => None,
+            | Kind::Watermark { .. }
+            | Kind::CornerWatermark { .. } => None,
         }
     }
 
@@ -194,6 +217,10 @@ impl Kind {
             // 平铺时框水平（只有内容斜排），见 `water::frame_angle`。
             Kind::Watermark { a, b, angle, tile, .. } => {
                 water::rotated_bounds(*a, *b, water::frame_angle(*angle, *tile))
+            }
+            // 角落水印（issue #313）：黑底框本身即包围盒，外扩 1px
+            Kind::CornerWatermark { a, b, .. } => {
+                Bounds::around(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y), 1.0)
             }
             // EDT-15 手绘：点列包围盒外扩线宽一半
             Kind::Freehand { pts } => {

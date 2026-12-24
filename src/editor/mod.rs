@@ -21,6 +21,7 @@ pub(crate) mod text;
 mod tool;
 mod transform;
 pub(crate) mod water;
+mod water_corner;
 
 #[cfg(test)]
 mod tests;
@@ -45,7 +46,7 @@ pub use tool::{
     FONT_SIZE_RANGE, Mode, Tool,
 };
 pub use transform::{ArrowEnd, scale_factors, snap_direction, square_corner};
-pub use water::{ALPHA_RANGE, ALPHA_STEP, DEFAULT_ALPHA, WaterContent, WaterKind};
+pub use water::{ALPHA_RANGE, ALPHA_STEP, DEFAULT_ALPHA, WaterContent, WaterCorner, WaterKind};
 
 /// 一个标注对象。
 #[derive(Clone, Debug, PartialEq)]

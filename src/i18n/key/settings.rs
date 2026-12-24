@@ -121,6 +121,30 @@ keys!(
         SavePreview,
         SaveOpenFolder,
         SaveVarHelp,
+        // ── 水印子页签（issue #313）──
+        /// 保存页的「预设水印」子页签标题：与工具栏水印工具区分，避免用户理解错误。
+        WaterPresetTab,
+        WaterTopLeft,
+        WaterTopRight,
+        WaterBottomLeft,
+        WaterBottomRight,
+        WaterFont,
+        WaterColor,
+        WaterBgAlpha,
+        WaterHint,
+        /// 颜色下拉的 12 个快捷色名（顺序同 `editor::palette::QUICK`）。
+        WaterColorWhite,
+        WaterColorBlack,
+        WaterColorGray,
+        WaterColorRed,
+        WaterColorOrange,
+        WaterColorYellow,
+        WaterColorGreen,
+        WaterColorCyan,
+        WaterColorBlue,
+        WaterColorPurple,
+        WaterColorPink,
+        WaterColorBrown,
         /// 目录不存在提示（`{dir}`）。
         SaveDirMissing,
         /// 模板为空（`output::quick::validate`）。

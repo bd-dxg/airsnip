@@ -15,6 +15,13 @@ impl super::super::Overlay {
         let Some(sel) = self.selection else {
             return;
         };
+        // 角落自动水印（issue #313）：位置固定在选区角落，方向键不移它
+        if matches!(
+            self.doc.objects().get(i).map(|o| &o.kind),
+            Some(crate::editor::Kind::CornerWatermark { .. })
+        ) {
+            return;
+        }
         let before = self.selected_clip();
         self.doc.begin();
         let changed = {

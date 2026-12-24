@@ -1,20 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! 设置面板控件模型与布局（M3）：左侧分类导航 + 右侧内容区。
+//! 本文件放常量、分类 `Section`、行 ID `RowId` 与子模块汇总；
+//! 行 / 布局项模型在 `rows`，子页签与分段控件几何在 `tabs`，各页布局在 `sections` / `layout`。
 
 use crate::i18n::SettingsKey as K;
-use crate::overlay::geometry::SelRect;
 use crate::settings::{ToolbarGroup, ToolbarSlot};
 
 mod keyrows;
 mod keys;
 mod layout;
+mod rows;
 mod scale;
 mod sections;
+mod tabs;
 mod toolbar_layout;
 pub use keyrows::*;
 pub use keys::*;
 pub use layout::*;
+pub use rows::*;
 pub use scale::*;
+pub use tabs::*;
 
 /// 窗口内容总宽（横向桌面窗口，宽高比约 1.4）。
 pub const W: i32 = 720;
@@ -224,82 +229,23 @@ pub enum RowId {
     SaveOpenFolder,
     /// 变量说明（展开浮层，列出所有可用变量）。
     VarHelp,
+    /// 自动水印预设（issue #313）：四角文本框。
+    WaterTopLeft,
+    WaterTopRight,
+    WaterBottomLeft,
+    WaterBottomRight,
+    /// 水印字体（下拉，选项 = 现有字体列表）。
+    WaterFont,
+    /// 水印文字颜色（下拉，选项 = 快捷色板，色块+色名）。
+    WaterColor,
+    /// 水印黑底不透明度（0–100% 滑杆）。
+    WaterBgAlpha,
+    /// 占位符提示行（只读）。
+    WaterHint,
     /// 工具栏元素显隐开关（EDT-16）：一个元素一行（多列排布）。
     Toolbar(ToolbarSlot),
     /// 工具栏组头（EDT-16）：整组全显 / 全隐，部分可见时半选。
     ToolbarGroup(ToolbarGroup),
-}
-
-/// 行控件类型。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum RowKind {
-    /// 开关（整行可点）。
-    Toggle,
-    /// 组头：组名 + 紧跟组名的三态勾选框（整组全显 / 全隐，EDT-16）。
-    Group,
-    /// 热键捕获按钮（点右侧区域进入捕获）。
-    KeyCap,
-    /// 单选（整行可点）。
-    Radio,
-    /// 只读：左侧标签 + 右侧说明文本。
-    Readonly,
-    /// 关于块：左侧产品名、右侧版本与许可。
-    About,
-    /// 外部链接：右侧强调色文字，点击用浏览器打开。
-    Link,
-    /// 状态行：右侧按钮（文案随状态变，忙时置灰），整行可点。
-    Button,
-    /// 支持项目块：高行（左侧文案 + 右侧赞赏码）。
-    Qr,
-    /// 文本输入框（OUT-2 / ADR 0041：「保存」页的路径模板）。
-    TextInput,
-    /// 下拉选择（OUT-2 / ADR 0041）：点开一层真列表（`Panel::open_select`），点选项生效。
-    Select,
-}
-
-/// 布局项：导航项、快捷键页的子页签、或内容行。
-#[derive(Debug)]
-pub enum Item {
-    Nav(Section),
-    /// 快捷键页的子页签（ADR 0041）：点它切换当前组的键帽行。
-    Tab(Tab),
-    Row(Row),
-}
-
-/// 一个子页签的几何与归属（绘制 / 命中共用）。
-#[derive(Debug)]
-pub struct Tab {
-    pub group: KeyGroup,
-    pub rect: SelRect,
-}
-
-/// 单行控件几何与标识。
-#[derive(Debug)]
-pub struct Row {
-    pub id: RowId,
-    pub kind: RowKind,
-    pub label: &'static str,
-    /// 标签左内边距（含 DPI 缩放）：整行为 `PAD`，两列单元格较小。
-    pub label_pad: i32,
-    /// 悬停高亮矩形：内容区四周外扩 `HOVER_PAD`（含圆角绘制），保证高亮有内边距。
-    pub hover: SelRect,
-    /// 整行矩形（命中区）。
-    pub rect: SelRect,
-    /// 右侧控件区（开关/按键框/说明文本）。
-    pub control: SelRect,
-    /// 行内清除按钮（SYS-2，仅 `KeyCap` 行有意义；其余行为空矩形）。
-    /// 与 `control` 分开命中：点键帽进捕获态，点这里是直接清空。
-    pub clear: SelRect,
-}
-
-/// 面板内容布局：导航项 + 当前分类的行 + 总高度。
-#[derive(Debug)]
-pub struct Layout {
-    pub items: Vec<Item>,
-    pub height: i32,
-    /// 快捷键页子页签的整条分段控件外框（`None` = 当前页没有页签）。
-    /// 绘制时先画这层容器，再画各项。
-    pub tab_bar: Option<SelRect>,
 }
 
 #[cfg(test)]
@@ -381,6 +327,71 @@ mod tests {
         }
     }
 
+    /// 保存页的两个子页签（issue #313）：保存 / 预设水印，都在固定高内且行集合正确。
+    #[test]
+    fn save_page_has_two_sub_tabs_and_watermark_rows_fit() {
+        // 子页签写「预设水印」而不是「水印」：与工具栏水印工具区分
+        assert_eq!(SaveTab::Watermark.title(), K::WaterPresetTab.text());
+        for s in [1.0f32, 1.5, 2.0] {
+            // 新文案「预设水印」更长：子页签不重叠、不越出面板（与 `tabs_sit_in_one_row` 同口径）
+            let l0 = layout_full(Section::Save, s, KeyGroup::Capture, SaveTab::Save);
+            let tab_items: Vec<&Tab> = l0
+                .items
+                .iter()
+                .filter_map(|it| match it {
+                    Item::Tab(t) => Some(t),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                tab_items.iter().map(|t| t.id).collect::<Vec<_>>(),
+                SaveTab::ALL.iter().map(|t| TabId::Save(*t)).collect::<Vec<_>>(),
+                "@{s}x 保存页应有两个子页签"
+            );
+            for w in tab_items.windows(2) {
+                assert!(
+                    w[0].rect.x + w[0].rect.w <= w[1].rect.x,
+                    "@{s}x 子页签重叠：{:?} / {:?}",
+                    w[0].rect,
+                    w[1].rect
+                );
+            }
+            let nav_w = (NAV_W as f32 * s) as i32;
+            let right = (W as f32 * s) as i32;
+            for t in &tab_items {
+                assert!(t.rect.x >= nav_w, "@{s}x 子页签应在导航栏右侧：{:?}", t.rect);
+                assert!(t.rect.x + t.rect.w <= right, "@{s}x 子页签越出面板：{:?}", t.rect);
+            }
+            for tab in SaveTab::ALL {
+                let l = layout_full(Section::Save, s, KeyGroup::Capture, tab);
+                assert!(l.height <= (H as f32 * s) as i32, "@{s}x Save/{tab:?} 内容超过固定高");
+                if tab == SaveTab::Watermark {
+                    let rows: Vec<RowId> = l
+                        .items
+                        .iter()
+                        .filter_map(|it| match it {
+                            Item::Row(r) => Some(r.id),
+                            _ => None,
+                        })
+                        .collect();
+                    assert_eq!(
+                        rows,
+                        vec![
+                            RowId::WaterTopLeft,
+                            RowId::WaterTopRight,
+                            RowId::WaterBottomLeft,
+                            RowId::WaterBottomRight,
+                            RowId::WaterFont,
+                            RowId::WaterColor,
+                            RowId::WaterBgAlpha,
+                            RowId::WaterHint,
+                        ]
+                    );
+                }
+            }
+        }
+    }
+
     /// 子页签（ADR 0041）：三个页签同在一行、互不重叠、向右递增，且都落在内容区内。
     #[test]
     fn tabs_sit_in_one_row() {
@@ -396,8 +407,8 @@ mod tests {
                 .collect();
             assert_eq!(tabs.len(), KeyGroup::ALL.len(), "@{s}x 应有三个子页签");
             assert_eq!(
-                tabs.iter().map(|t| t.group).collect::<Vec<_>>(),
-                KeyGroup::ALL.to_vec(),
+                tabs.iter().map(|t| t.id).collect::<Vec<_>>(),
+                KeyGroup::ALL.iter().map(|g| TabId::Key(*g)).collect::<Vec<_>>(),
                 "@{s}x 页签顺序应与 ALL 一致"
             );
             let h = (TAB_H as f32 * s) as i32;

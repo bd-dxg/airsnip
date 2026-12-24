@@ -15,6 +15,7 @@ pub(crate) use badge::{badge_preview, contrast_ink};
 mod bake;
 pub use bake::bake_objects;
 mod blur;
+pub(crate) mod corner;
 pub mod fonts;
 mod gradient_stroke;
 pub mod icon;
@@ -105,6 +106,8 @@ pub fn draw_object_with(pixmap: &mut Pixmap, obj: &Object, transform: Transform)
         Kind::Freehand { pts } => stroke::draw_freehand(pixmap, pts.as_slice(), &obj.style, transform),
         // EDT-23 水印：文字 / 图片、单个 / 45° 平铺、旋转与透明度（见 watermark）
         Kind::Watermark { .. } => watermark::draw(pixmap, obj, transform, full_clip(pixmap)),
+        // 自动水印预设贴上的角落水印（issue #313）：半透明黑底圆角矩形 + 文字
+        Kind::CornerWatermark { .. } => corner::draw(pixmap, obj, transform, full_clip(pixmap)),
     }
 }
 
@@ -173,7 +176,7 @@ fn draw_rect(pixmap: &mut Pixmap, a: Point, b: Point, radius: f32, filled: bool,
 }
 
 /// 圆角矩形路径，圆角用三次贝塞尔近似圆弧；`radius <= 0.5` 时退化为直角矩形。
-fn rounded_rect_path(x0: f32, y0: f32, x1: f32, y1: f32, radius: f32) -> Option<Path> {
+pub(crate) fn rounded_rect_path(x0: f32, y0: f32, x1: f32, y1: f32, radius: f32) -> Option<Path> {
     let r = radius.min((x1 - x0) * 0.5).min((y1 - y0) * 0.5).max(0.0);
     let mut pb = PathBuilder::new();
     if r < 0.5 {

@@ -60,6 +60,12 @@ pub const ROTATE_GRIP_BASE: f32 = 14.0;
 /// 角度吸附粒度（`Shift`）：15° 的整数倍。
 pub const ANGLE_SNAP: f32 = std::f32::consts::PI / 12.0;
 
+/// 自动水印预设的四角、常量与滚轮步进在 `super::water_corner`（issue #313），这里保持原路径导出。
+pub use super::water_corner::{
+    CORNER_FONT_RATIO, CORNER_FONT_RATIO_MAX, CORNER_FONT_RATIO_MIN, CORNER_MARGIN_RATIO, CORNER_MIN_FONT,
+    CORNER_PAD_X, CORNER_PAD_Y, CORNER_RADIUS, WaterCorner, step_corner_ratio,
+};
+
 /// 水印内容类型（EDT-23）：工具栏第二行两个切换格子。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum WaterKind {

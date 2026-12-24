@@ -6,7 +6,7 @@
 
 use crate::editor::Kind;
 
-use super::geometry::{expand_rect, union_rect};
+use super::geometry::{SelRect, expand_rect, union_rect};
 
 /// 滚轮没命中任何对象时，该改的「已选中水印」：
 /// 否则光标不在字上时滚轮会落到下面的「改默认值」，用户以为改了，点一下又变回原样。
@@ -45,7 +45,15 @@ impl super::Overlay {
             return;
         }
         if let Some(i) = self.hit_object(x, y) {
-            self.adjust_object(i, step);
+            // 角落自动水印（issue #313）：悬停滚轮调字号比例（四角同步），不归 `adjust_object`
+            if matches!(
+                self.doc.objects().get(i).map(|o| &o.kind),
+                Some(Kind::CornerWatermark { .. })
+            ) {
+                self.adjust_corner_watermark(step);
+            } else {
+                self.adjust_object(i, step);
+            }
             return;
         }
         // 水印：有选中的水印就改它（与颜色 / 线型同一套「有选中即改它」）。
@@ -89,6 +97,53 @@ impl super::Overlay {
         }
     }
 
+    /// 角落自动水印（issue #313）：悬停滚轮调字号比例，四角同步（预设共用一套字号）
+    /// 并写回预设配置（主线程截图结束时落盘，下次截图沿用）。
+    /// 每格 0.25%（`Ctrl` 3 倍），夹在 1%–6%；改完重新布局（黑底框 / 折行随之更新）。
+    /// 一次滚轮一步撤销。
+    fn adjust_corner_watermark(&mut self, step: f32) {
+        let Some(sel) = self.selection else {
+            return;
+        };
+        let cur = self.doc.objects().iter().find_map(|o| match &o.kind {
+            Kind::CornerWatermark { font_ratio, .. } => Some(*font_ratio),
+            _ => None,
+        });
+        let Some(cur) = cur else {
+            return;
+        };
+        let next = crate::editor::water::step_corner_ratio(cur, step > 0.0, step.abs() > 1.5);
+        if (next - cur).abs() < 1e-6 {
+            return;
+        }
+        let area = (sel.x as f32, sel.y as f32, sel.w as f32, sel.h as f32);
+        let clip_of = |b: crate::editor::Bounds| -> SelRect {
+            let c = crate::render::bounds_to_clip(&b);
+            SelRect {
+                x: c.0,
+                y: c.1,
+                w: c.2 - c.0,
+                h: c.3 - c.1,
+            }
+        };
+        self.doc.begin();
+        let mut dirty: Option<SelRect> = None;
+        for obj in self.doc.objects_mut() {
+            let before = clip_of(obj.bounds());
+            if let Kind::CornerWatermark { font_ratio, .. } = &mut obj.kind {
+                dirty = union_rect(dirty, Some(before));
+                *font_ratio = next;
+                crate::render::corner::reanchor(obj, area);
+                dirty = union_rect(dirty, Some(clip_of(obj.bounds())));
+            }
+        }
+        self.doc.commit(true);
+        crate::settings::watermark::font_ratio_store(next);
+        if let Some(d) = dirty {
+            self.repaint(expand_rect(d, 4));
+        }
+    }
+
     /// 调整指定对象的线宽 / 模糊半径 / 字号（差分入撤销栈），并同步全局默认值。
     fn adjust_object(&mut self, i: usize, step: f32) {
         let before = self.selected_clip();
@@ -119,8 +174,8 @@ impl super::Overlay {
                     }
                     changed
                 }
-                // 高亮/聚光：无可调属性
-                Kind::Highlight { .. } | Kind::Glow { .. } => false,
+                // 高亮/聚光：无可调属性（角落自动水印走 `adjust_corner_watermark`，四角同步）
+                Kind::Highlight { .. } | Kind::Glow { .. } | Kind::CornerWatermark { .. } => false,
                 // EDT-12 序号标记：字号连续可调（徽标圆半径由 remeasure 重算）
                 Kind::Number { font_size, .. } => {
                     let r = crate::editor::FONT_SIZE_RANGE;

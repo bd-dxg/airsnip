@@ -137,6 +137,10 @@ pub(super) fn radius_delta(dx: i32, dy: i32) -> f32 {
 /// 拖动已有对象由 `interaction` 在对象命中（`hit_object`）后发起（EDT-7）。
 pub(in crate::overlay) fn hit_handle(obj: &Object, x: i32, y: i32, ui: Ui) -> Option<ObjHandle> {
     let pick = pick_radius(ui) as f32;
+    // 角落自动水印（issue #313）：不提供拖拽 / 旋转 / 缩放手柄，只可点选删除
+    if matches!(obj.kind, Kind::CornerWatermark { .. }) {
+        return None;
+    }
     if let Kind::Arrow { from, to, .. } = &obj.kind {
         for (h, p) in [(ObjHandle::ArrowFrom, from), (ObjHandle::ArrowTo, to)] {
             if (p.x - x as f32).abs() <= pick && (p.y - y as f32).abs() <= pick {

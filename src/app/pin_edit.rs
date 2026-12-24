@@ -102,6 +102,7 @@ impl App {
             quick_save_key: self.config.hotkey.quick_save_key,
             quick_save_modifiers: self.config.hotkey.quick_save_modifiers,
             quick_save: self.config.quick_save.clone(),
+            watermark: self.config.watermark.clone(),
             visibility: self.config.toolbar.clone(),
             confirm_cancel: self.config.confirm_cancel,
             pin_key: self.config.hotkey.pin_key,

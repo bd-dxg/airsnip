@@ -29,10 +29,10 @@ impl Panel {
         (None, self.hit_line(x, y).map(|(i, _, _)| i))
     }
 
-    /// 命中的子页签（ADR 0041）：快捷键页顶部那一排。
-    pub(super) fn hit_tab(&self, x: i32, y: i32) -> Option<super::controls::KeyGroup> {
+    /// 命中的子页签（ADR 0041 / issue #313）：快捷键页或保存页顶部那一排。
+    pub(super) fn hit_tab(&self, x: i32, y: i32) -> Option<super::controls::TabId> {
         self.layout().items.iter().find_map(|it| match it {
-            Item::Tab(t) if in_rect(t.rect, x, y) => Some(t.group),
+            Item::Tab(t) if in_rect(t.rect, x, y) => Some(t.id),
             _ => None,
         })
     }
@@ -102,14 +102,26 @@ impl Panel {
             }
             return;
         }
-        // 快捷键页的子页签（ADR 0041）：切换当前组；切组先结束捕获，否则捕获态会挂在
-        // 一个即将消失的键帽行上。
-        if let Some(group) = self.hit_tab(x, y) {
-            if self.hotkey_group != group {
-                self.end_capture();
-                self.hotkey_group = group;
-                self.hover = None;
-                self.tab_hover = Some(group);
+        // 子页签（ADR 0041 / issue #313）：切换当前组 / 当前保存子页；切页先结束捕获与编辑
+        if let Some(tab) = self.hit_tab(x, y) {
+            super::textbox::commit(self);
+            match tab {
+                super::controls::TabId::Key(group) => {
+                    if self.hotkey_group != group {
+                        self.end_capture();
+                        self.hotkey_group = group;
+                        self.hover = None;
+                        self.tab_hover = Some(tab);
+                    }
+                }
+                super::controls::TabId::Save(st) => {
+                    if self.save_tab != st {
+                        self.end_capture();
+                        self.save_tab = st;
+                        self.hover = None;
+                        self.tab_hover = Some(tab);
+                    }
+                }
             }
             return;
         }
@@ -135,8 +147,11 @@ impl Panel {
             self.reset_keys();
             return;
         }
-        // 「保存」页的新控件（OUT-2 / ADR 0041）：开关 / 下拉 / 预览 / 按钮 / 变量说明
+        // 「保存」页的新控件（OUT-2 / ADR 0041）与「水印」子页控件（issue #313）
         if super::savepage::on_click(self, id) {
+            return;
+        }
+        if super::waterpage::on_click(self, id, x) {
             return;
         }
         self.click_row(id);

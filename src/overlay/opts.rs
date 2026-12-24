@@ -27,6 +27,8 @@ pub struct OverlayOpts {
     pub quick_save_modifiers: u32,
     /// 快速保存配置（OUT-2 / ADR 0041）：模板 / 格式 / 同名策略 / 通知与剪贴板开关。
     pub quick_save: crate::settings::QuickSaveConfig,
+    /// 自动水印预设（issue #313）：四角固定文字 + `{datetime}`，普通截图完成后自动贴上。
+    pub watermark: crate::settings::WatermarkPreset,
     /// 工具栏可见性（EDT-16，issue #143）：逐元素显隐，纯视觉偏好（隐藏 ≠ 禁用）。
     pub visibility: crate::settings::ToolbarConfig,
     /// 有未保存标注时取消先确认（OUT-3 / ADR 0027，设置项，issue #120）。

@@ -44,6 +44,8 @@ impl Kind {
                 let (x0, y0, x1, y1) = super::water::local_rect(*a, *b);
                 hit_rect(Point::new(x0, y0), Point::new(x1, y1), true, local, tol)
             }
+            // 角落水印（issue #313）：黑底框整块命中（不可拖，只用于点选删除）
+            Kind::CornerWatermark { a, b, .. } => hit_rect(*a, *b, true, q, tol),
         }
     }
 }
