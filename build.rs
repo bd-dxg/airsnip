@@ -12,5 +12,10 @@ fn main() {
     println!("cargo:rerun-if-changed=app.dev.manifest");
     // 图标资源也要 watch：否则只换 app.ico 时 cargo 不会重跑 build.rs，图标不生效
     println!("cargo:rerun-if-changed=assets/icons/app.ico");
+    // 测试包信息（ADR 0065）：这三个环境变量由 package.ps1 注入，变化时必须重编，
+    // 否则 cargo 复用旧缓存，注入的打包日期 / 到期日不生效。
+    println!("cargo:rerun-if-env-changed=AIRSNIP_TEST_TAG");
+    println!("cargo:rerun-if-env-changed=AIRSNIP_TEST_BUILD_DATE");
+    println!("cargo:rerun-if-env-changed=AIRSNIP_TEST_EXPIRE");
     let _ = embed_resource::compile(rc, embed_resource::NONE);
 }

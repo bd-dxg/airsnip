@@ -46,13 +46,13 @@ impl Panel {
                 if in_rect(r.rect, x, y) {
                     // 按钮行只有按钮本身可点：点在「恢复默认 / 版本更新」按钮外的同一行算点空白
                     // （绘制上该行也不高亮），否则按钮外一大片区域都会触发它。
-                    if r.kind == RowKind::Button && !in_rect(super::link::button_rect(self, r), x, y) {
+                    if r.kind == RowKind::Button && !in_rect(super::buttons::button_rect(self, r), x, y) {
                         return None;
                     }
                     // 「关于」行同理：整行只有「我要反馈」按钮可点（SYS-8）；命中它时按
                     // `RowId::CopyInfo` 返回，让点击逻辑落到反馈动作上（行的 ID 仍是 About）
                     let id = if r.kind == RowKind::About {
-                        if !in_rect(super::link::about_button_rect(self, r), x, y) {
+                        if !in_rect(super::buttons::about_button_rect(self, r), x, y) {
                             return None;
                         }
                         RowId::CopyInfo

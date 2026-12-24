@@ -51,10 +51,10 @@ pub(super) fn on_timer(hwnd: HWND) {
     unsafe {
         let _ = KillTimer(Some(hwnd), TIMER_ID);
     }
-    if let Some(panel) = super::window::app_from(hwnd)
+    if let Some(panel) = super::surface::app_from(hwnd)
         && panel.toast.take().is_some()
     {
-        super::window::repaint_full(hwnd, panel);
+        super::surface::repaint_full(hwnd, panel);
     }
 }
 

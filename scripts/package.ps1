@@ -1,8 +1,8 @@
 # 打包发布（M5）：构建 release → 校验图标/体积 → 输出 dist\airsnip-v{版本}-win-x64.zip
-# 用法：pwsh -File scripts/package.ps1                    # 完整构建 + 打包
+# 用法：pwsh -File scripts/package.ps1                    # 完整构建 + 打包（正式包）
 #       pwsh -File scripts/package.ps1 -SkipBuild        # 复用已有 release 产物
-#       pwsh -File scripts/package.ps1 -Suffix 20261113  # 加后缀区分测试包（不影响版本号）
-param([switch]$SkipBuild, [string]$Suffix = "")
+#       pwsh -File scripts/package.ps1 -Suffix issue313  # 测试包（打包日 +10 天到期，ADR 0065）
+param([switch]$SkipBuild, [string]$Suffix = "", [int]$ExpireDays = 10)
 
 $ErrorActionPreference = 'Stop'
 
@@ -88,10 +88,31 @@ $name = "airsnip-v$ver-win-x64"
 if ($Suffix) { $name = "$name-$Suffix" }
 Write-Host "版本：$ver"
 
+# 测试包信息注入（ADR 0065）：编译期读进程序（test_build 模块）。
+# 正式包必须显式清掉这三个变量，防止上一次测试构建的环境残留污染正式包。
+$testBuildDate = $null
+$testExpire = $null
+if ($Suffix) {
+    $testBuildDate = (Get-Date).ToString('yyyy-MM-dd')
+    $testExpire = (Get-Date).AddDays($ExpireDays).ToString('yyyy-MM-dd')
+    $env:AIRSNIP_TEST_TAG = $Suffix
+    $env:AIRSNIP_TEST_BUILD_DATE = $testBuildDate
+    $env:AIRSNIP_TEST_EXPIRE = $testExpire
+    Write-Host "测试包：$Suffix（打包 $testBuildDate，到期 $testExpire）"
+}
+else {
+    foreach ($v in @('AIRSNIP_TEST_TAG', 'AIRSNIP_TEST_BUILD_DATE', 'AIRSNIP_TEST_EXPIRE')) {
+        Remove-Item "Env:$v" -ErrorAction SilentlyContinue
+    }
+}
+
 if (-not $SkipBuild) {
     Write-Host "构建 release ..."
     cargo build --release
     if ($LASTEXITCODE -ne 0) { throw "cargo build --release 失败" }
+}
+elseif ($Suffix) {
+    Write-Host "注意：-SkipBuild 复用已有编译产物，测试包信息要在构建时就注入（否则跟正式包一样不过期）"
 }
 
 $exe = Join-Path $root "target\release\airsnip.exe"
@@ -147,6 +168,12 @@ Write-Host ("体积：{0:N2} MB" -f $zipMb)
 Write-Host "zip SHA256：$sha"
 Write-Host "exe SHA256：$exeSha"
 Write-Host ""
-Write-Host "下一步："
-Write-Host "  1. gh release create v$ver `"dist\$name.zip`" `"dist\$name.exe`" --title `"AirSnip v$ver`" --notes-file <说明文件>"
-Write-Host "  2. pwsh -File scripts/gen-latest-json.ps1   # 生成并签名 latest.json，再上传到同一 Release"
+if ($Suffix) {
+    Write-Host "测试包 $Suffix：打包 $testBuildDate，到期 $testExpire（到期后启动弹窗退出）"
+    Write-Host "发布预发布：pwsh -File scripts/release-test.ps1 -Suffix $Suffix"
+}
+else {
+    Write-Host "下一步："
+    Write-Host "  1. gh release create v$ver `"dist\$name.zip`" `"dist\$name.exe`" --title `"AirSnip v$ver`" --notes-file <说明文件>"
+    Write-Host "  2. pwsh -File scripts/gen-latest-json.ps1   # 生成并签名 latest.json，再上传到同一 Release"
+}

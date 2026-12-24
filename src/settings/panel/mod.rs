@@ -5,6 +5,7 @@
 //! 主题与开机自启即时生效（面板自身重绘 + 任务计划写入）。
 //! 窗口尺寸固定为横向矩形（宽 > 高），切换分类页不改变窗口大小。
 
+mod buttons;
 mod controls;
 mod copyinfo;
 mod draw;
@@ -18,6 +19,7 @@ mod link;
 mod render_tests;
 mod reward;
 mod savepage;
+mod surface;
 mod textbox;
 mod theme_watch;
 mod toolbar_page;
@@ -275,13 +277,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             return DefWindowProcW(hwnd, msg, wparam, lparam);
         }
     }
-    let Some(panel) = window::app_from(hwnd) else {
+    let Some(panel) = surface::app_from(hwnd) else {
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     };
     // 路径模板输入态（OUT-2 / ADR 0041）：字符 / 编辑键 / IME 消息全给输入框，
     // 命中即重绘并吞掉（不再进热键捕获或默认处理）
     if editkeys::on_message(panel, msg, wparam.0, lparam.0) {
-        window::repaint_full(hwnd, panel);
+        surface::repaint_full(hwnd, panel);
         return LRESULT(0);
     }
     match msg {
@@ -290,7 +292,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             unsafe {
                 let _ = BeginPaint(hwnd, &mut ps);
             }
-            window::repaint_full(hwnd, panel);
+            surface::repaint_full(hwnd, panel);
             unsafe {
                 let _ = EndPaint(hwnd, &ps);
             }
@@ -304,7 +306,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         // 后台更新线程的状态变更（SYS-7）：只重绘，状态从 `update::state` 现读
         crate::update::notify::WM_UPDATE_STATE => {
-            window::repaint_full(hwnd, panel);
+            surface::repaint_full(hwnd, panel);
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
@@ -314,7 +316,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             // 左键已松开（窗口外松手收不到 WM_LBUTTONUP）则自动结束拖动
             if panel.drag_row.is_some() && wparam.0 & 0x0001 != 0 {
                 waterpage::drag(panel, x);
-                window::repaint_full(hwnd, panel);
+                surface::repaint_full(hwnd, panel);
                 return LRESULT(0);
             }
             if panel.drag_row.is_some() {
@@ -340,7 +342,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 panel.hover = hover;
                 panel.tab_hover = tab_hover;
                 panel.select_hover = select_hover;
-                window::repaint_full(hwnd, panel);
+                surface::repaint_full(hwnd, panel);
             }
             LRESULT(0)
         }
@@ -349,7 +351,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             let y = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
             panel.on_click(x, y);
             panel.fit_window(hwnd);
-            window::repaint_full(hwnd, panel);
+            surface::repaint_full(hwnd, panel);
             LRESULT(0)
         }
         WM_LBUTTONUP => {
@@ -360,7 +362,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_MOUSEWHEEL => {
             let delta = ((wparam.0 >> 16) & 0xFFFF) as u16 as i16;
             if savepage::on_list_wheel(panel, delta) {
-                window::repaint_full(hwnd, panel);
+                surface::repaint_full(hwnd, panel);
             }
             LRESULT(0)
         }
@@ -369,7 +371,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_SYSKEYUP | WM_KEYUP if (wparam.0 as u32) == VK_SNAPSHOT.0 as u32 && panel.capturing.is_some() => {
             panel.on_key(VK_SNAPSHOT.0 as u32);
             if panel.capturing.is_none() {
-                window::repaint_full(hwnd, panel);
+                surface::repaint_full(hwnd, panel);
             }
             LRESULT(0)
         }
@@ -377,7 +379,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_MBUTTONDOWN | WM_XBUTTONDOWN if panel.capturing.is_some() => {
             if let Some(vk) = crate::app::mouse::message_vk(msg, wparam.0) {
                 panel.on_key(vk);
-                window::repaint_full(hwnd, panel);
+                surface::repaint_full(hwnd, panel);
             }
             LRESULT(1) // XBUTTON 已处理，TRUE 阻止继续分发
         }
@@ -386,7 +388,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             if panel.open_select.is_some() && (wparam.0 as u32) == 0x1B {
                 panel.open_select = None;
                 panel.select_hover = None;
-                window::repaint_full(hwnd, panel);
+                surface::repaint_full(hwnd, panel);
                 return LRESULT(0);
             }
             // WM_SYSKEYDOWN：Alt 组合键走系统键路径，同样进入热键捕获（否则 Alt+A 捕获不到）
@@ -394,7 +396,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 panel.on_key(wparam.0 as u32);
                 // 捕获结束（键已记录 / Esc 取消）时刷新按钮显示：从等待态切回正常文案
                 if panel.capturing.is_none() {
-                    window::repaint_full(hwnd, panel);
+                    surface::repaint_full(hwnd, panel);
                 }
                 // 捕获态吞掉按键，防止触发系统菜单或其它默认行为
                 LRESULT(0)
@@ -407,13 +409,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         // 管理员进程可能收不到用户级进程的广播（UIPI），故另有注册表监听保底。
         WM_SETTINGCHANGE => {
             if crate::theme::is_theme_change(lparam.0 as usize) && panel.refresh_system_theme() {
-                window::repaint_full(hwnd, panel);
+                surface::repaint_full(hwnd, panel);
             }
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         theme_watch::WM_THEME_CHANGED => {
             if panel.refresh_system_theme() {
-                window::repaint_full(hwnd, panel);
+                surface::repaint_full(hwnd, panel);
             }
             LRESULT(0)
         }

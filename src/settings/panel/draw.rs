@@ -165,7 +165,7 @@ fn draw_row(pixmap: &mut Pixmap, panel: &Panel, row: &super::controls::Row, idx:
     let s = panel.scale;
     let hovered = panel.hover == Some(idx);
     // 悬停底色：圆角矩形，比内容外扩 `HOVER_PAD`，四周留出余量（不再紧贴控件）。
-    // 按钮行不高亮整行（否则是一条长条），改由按钮自身高亮（见 `link::draw_button`）；
+    // 按钮行不高亮整行（否则是一条长条），改由按钮自身高亮（见 `buttons::draw_button`）；
     // 「关于」行亦然——整行只有一个「我要反馈」按钮可点。
     if hovered && !matches!(row.kind, RowKind::Button | RowKind::About) {
         rounded_rect(pixmap, row.hover, (6.0 * s) as f32, p.row_hover, None);
@@ -189,7 +189,7 @@ fn draw_row(pixmap: &mut Pixmap, panel: &Panel, row: &super::controls::Row, idx:
         RowKind::Readonly => super::widgets::draw_readonly(pixmap, panel, row),
         RowKind::About => draw_about(pixmap, panel, row, hovered),
         RowKind::Link => super::link::draw_link(pixmap, panel, row),
-        RowKind::Button => super::link::draw_button(pixmap, panel, row, hovered),
+        RowKind::Button => super::buttons::draw_button(pixmap, panel, row, hovered),
         RowKind::Qr => super::reward::draw_block(pixmap, panel, row),
         // OUT-2 / ADR 0041：路径模板输入框、格式 / 同名下拉、预览行
         RowKind::TextInput => super::textbox::draw(pixmap, panel, row),
@@ -215,17 +215,27 @@ pub(super) fn toggle_label(id: RowId, cfg: &crate::settings::Config) -> Option<&
     }
 }
 
-/// 关于行：右侧版本与许可，再右侧是「我要反馈」按钮（SYS-8）。
+/// 关于行：右侧版本与许可（测试包则显示测试信息，ADR 0065），再右侧是「我要反馈」按钮（SYS-8）。
 fn draw_about(pixmap: &mut Pixmap, panel: &Panel, row: &super::controls::Row, hovered: bool) {
-    let text = format!("v{} · GPL-3.0", env!("CARGO_PKG_VERSION"));
-    let btn = super::link::about_button_rect(panel, row);
+    let text = match crate::app::test_build::is_test() {
+        true => crate::i18n::t_with(
+            crate::i18n::Key::Settings(K::AboutTestBuild),
+            &[
+                ("version", env!("CARGO_PKG_VERSION")),
+                ("tag", crate::app::test_build::tag().unwrap_or("")),
+                ("expire", crate::app::test_build::expire().unwrap_or("")),
+            ],
+        ),
+        false => format!("v{} · GPL-3.0", env!("CARGO_PKG_VERSION")),
+    };
+    let btn = super::buttons::about_button_rect(panel, row);
     let size = 16.0 * panel.scale;
     let (w, _) = dwrite::measure(&text, &dwrite::FontSpec::new(size));
     // 版本文字右对齐到按钮左缘前，给按钮留 12px 间距
     let x = btn.x as f32 - 12.0 * panel.scale - w;
     let y = row.rect.y as f32 + (row.rect.h as f32 - size * 1.2) / 2.0;
     draw_text(pixmap, x, y, &text, size, panel.palette.text_dim);
-    super::link::draw_about_button(pixmap, panel, row, hovered);
+    super::buttons::draw_about_button(pixmap, panel, row, hovered);
 }
 
 /// 右侧对齐的说明文本（只读行 / 关于行共用）。

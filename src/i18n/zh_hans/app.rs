@@ -43,6 +43,12 @@ pub(in crate::i18n) fn app(k: crate::i18n::AppKey) -> &'static str {
         UpdateBalloonTitle => "AirSnip 有新版本",
         UpdateBalloonBody => "v{version} 已发布，点托盘图标打开设置更新",
 
+        TestExpiredTitle => "测试包已过期",
+        TestExpiredBody => {
+            "这是 AirSnip 的测试包 {tag}（打包于 {build}，已于 {expire} 到期）。\n\n点「确定」打开官网下载正式版：\n{url}"
+        }
+        TestTitleSuffix => " · 测试版",
+
         SaveWriteFailed => "写入 {path} 失败：{e}",
         SaveCreateFailed => "创建 {path} 失败：{e}",
         EncodeJpegFailed => "JPEG 编码失败：{e}",

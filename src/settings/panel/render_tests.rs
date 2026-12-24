@@ -186,7 +186,7 @@ fn general_page_paints_log_folder_row() {
             ink_of(&pm, label_rect, bg) > 10,
             "{theme:?} 日志行标签没画出来：{label_rect:?}"
         );
-        let btn = crate::settings::panel::link::button_rect(&panel, row);
+        let btn = crate::settings::panel::buttons::button_rect(&panel, row);
         assert!(
             ink_of(&pm, btn, bg) > 10,
             "{theme:?}「打开日志文件夹」按钮没画出来：{btn:?}"
