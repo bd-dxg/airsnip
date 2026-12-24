@@ -183,8 +183,8 @@ jobs:
       - name: 打包并校验
         shell: pwsh
         run: |
-          $pkgArgs = @('-SkipBuild')
-          if ($env:TEST_SUFFIX) { $pkgArgs += @('-Suffix', $env:TEST_SUFFIX) }
+          $pkgArgs = @{ SkipBuild = $true }
+          if ($env:TEST_SUFFIX) { $pkgArgs.Suffix = $env:TEST_SUFFIX }
           ./scripts/package.ps1 @pkgArgs
 
       - name: 生成并签名更新清单
