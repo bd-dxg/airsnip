@@ -42,6 +42,7 @@ pub fn is_taskbar_created(msg: u32) -> bool {
 impl App {
     /// 添加托盘图标（SYS-1），返回是否成功。私有：外部一律走 `ensure_tray` / `restore_tray`。
     fn init_tray(&self) -> bool {
+        let tip = crate::app::test_build::app_title(crate::i18n::AppKey::TrayTooltip.text());
         let nid = NOTIFYICONDATAW {
             cbSize: size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: self.hwnd,
@@ -49,7 +50,7 @@ impl App {
             uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
             uCallbackMessage: WM_TRAY,
             hIcon: unsafe { LoadIconW(Some(self.hinstance), icon_resource()).unwrap_or_default() },
-            szTip: wide_array(crate::i18n::AppKey::TrayTooltip.text()),
+            szTip: wide_array(&tip),
             ..Default::default()
         };
         let ok = unsafe { Shell_NotifyIconW(NIM_ADD, &nid) }.as_bool();

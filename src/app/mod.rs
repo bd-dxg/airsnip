@@ -12,6 +12,7 @@ pub(crate) mod mouse;
 pub mod open;
 mod pin_edit;
 pub mod popmenu;
+pub mod test_build;
 mod tray;
 mod wndproc;
 
@@ -123,6 +124,24 @@ pub fn run() -> i32 {
     // 界面语言（I18N-1 / ADR 0047）：在托盘 / 热键 / 面板之前定下来，
     // 后面所有线程读同一份全局值（进程内不再变，除非用户在面板里改）。
     crate::i18n::set_current(config.language.resolve());
+    // 测试包（ADR 0065）：已过到期日就弹窗提示后退出——不建托盘 / 热键，不写配置，
+    // 也不删任何文件。检查一次即可，不引入定时器。
+    if test_build::expired_now() {
+        let body = crate::i18n::t_with(
+            crate::i18n::Key::App(crate::i18n::AppKey::TestExpiredBody),
+            &[
+                ("tag", test_build::tag().unwrap_or("")),
+                ("build", test_build::build_date().unwrap_or("")),
+                ("expire", test_build::expire().unwrap_or("")),
+                ("url", open::DOWNLOAD_URL),
+            ],
+        );
+        let title = crate::i18n::AppKey::TestExpiredTitle.text();
+        message_box_titled(None, title, &body, MB_OK | MB_ICONWARNING);
+        // 点确定后直接打开官网下载页（与正文里的地址一致）
+        open::url(open::DOWNLOAD_URL);
+        return 1;
+    }
     let hinstance: HINSTANCE = unsafe { GetModuleHandleW(None) }.unwrap_or_default().into();
 
     let hwnd = match create_message_window(hinstance) {
@@ -214,8 +233,15 @@ pub fn main_window() -> Option<HWND> {
 /// 弹消息框（UTF-8 → UTF-16 缓冲随调用存活，避免临时指针悬垂）。
 /// `owner` 为 None 时使用当前活动窗口；`flags` 为 MB_* 组合。
 pub fn message_box(owner: Option<HWND>, text: &str, flags: MESSAGEBOX_STYLE) {
+    let title = test_build::app_title("AirSnip");
+    message_box_titled(owner, &title, text, flags);
+}
+
+/// 带自定义标题的消息框（测试包过期提示用）。
+pub fn message_box_titled(owner: Option<HWND>, title: &str, text: &str, flags: MESSAGEBOX_STYLE) {
+    let ts: Vec<u16> = title.encode_utf16().chain([0]).collect();
     let ws: Vec<u16> = text.encode_utf16().chain([0]).collect();
-    unsafe { MessageBoxW(owner, PCWSTR(ws.as_ptr()), w!("AirSnip"), flags) };
+    unsafe { MessageBoxW(owner, PCWSTR(ws.as_ptr()), PCWSTR(ts.as_ptr()), flags) };
 }
 
 /// 将字符串写入固定长度 u16 数组（用于 NOTIFYICONDATAW.szTip 等）。

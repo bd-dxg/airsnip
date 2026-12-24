@@ -170,6 +170,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         AboutRewardLine3 => "微信扫码支持一下，",
         AboutRewardLine4 => "每份心意都是它继续更新的动力。",
         AboutFeedback => "我要反馈",
+        AboutTestBuild => "v{version} · 测试包 {tag} · 到期 {expire}",
         AboutRefundNote => "软件免费·第三方购买·请向卖方申请退款",
         AboutLicensesLink => "查看清单 ›",
         AboutToastCopied => "已复制系统基本信息",

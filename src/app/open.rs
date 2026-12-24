@@ -13,6 +13,9 @@ pub const REPO_URL: &str = "https://github.com/bd-dxg/airsnip";
 /// 与 README「下载与安装」一节的说明对应，用于让拿到第三方打包版的用户能对照出官方版本。
 pub const HOMEPAGE_URL: &str = "https://airsnip.bddxg.top";
 
+/// 官方下载页（测试包到期弹窗点确定后打开的地址，ADR 0065）。
+pub const DOWNLOAD_URL: &str = "https://airsnip.bddxg.top/download";
+
 /// 第三方组件声明（设置面板「关于」页入口，见仓库根目录 `THIRD-PARTY.md`）。
 pub const THIRD_PARTY_URL: &str = "https://github.com/bd-dxg/airsnip/blob/main/THIRD-PARTY.md";
 

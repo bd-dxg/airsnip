@@ -177,6 +177,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         AboutRewardLine3 => "Scan with WeChat to support it \u{2014}",
         AboutRewardLine4 => "every bit keeps it going.",
         AboutFeedback => "Feedback",
+        AboutTestBuild => "v{version} · test {tag} · expires {expire}",
         AboutRefundNote => "Free of charge · Bought from a third party? Ask them for a refund",
         AboutLicensesLink => "View list \u{203a}",
         AboutToastCopied => "System info copied",

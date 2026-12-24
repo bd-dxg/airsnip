@@ -49,6 +49,12 @@ pub(in crate::i18n) fn app(k: crate::i18n::AppKey) -> &'static str {
         UpdateBalloonTitle => "AirSnip update available",
         UpdateBalloonBody => "v{version} is out. Click the tray icon to open Settings and update.",
 
+        TestExpiredTitle => "Test build expired",
+        TestExpiredBody => {
+            "This is AirSnip test build {tag} (packaged {build}, expired {expire}).\n\nClick OK to open the official download page:\n{url}"
+        }
+        TestTitleSuffix => " · test build",
+
         SaveWriteFailed => "Failed to write {path}: {e}",
         SaveCreateFailed => "Failed to create {path}: {e}",
         EncodeJpegFailed => "JPEG encoding failed: {e}",

@@ -47,6 +47,7 @@
 | 快捷键 | ADR 0031 / 0036 / 0040 | 再次截图只在覆盖层线程内注册，贴图编辑不注册；`Del`/`Backspace` 与取色 `C`/方向键硬编码不进键帽表；热键冲突按目标行粒度检测 |
 | 国际化 | ADR 0047 | 用户可见文案必须进四语语言表（编译期嵌入、`match` 无 `_` 兜底）；布局按量宽自适应，不写 `if lang`；日志 / 断言 / 测试名 / 技术标识不翻译；`scripts/check-i18n.ps1` 迁移范围必须为 0 |
 | 发布 | 见常用命令 | tag 必须与 `Cargo.toml` 版本一致；含 `-` 为 pre-release 且不上传 `latest.json`；说明取 `docs/release-notes/v{版本}.md`，缺失即失败 |
+| 测试包 | ADR 0065 | tag 为 `v{版本}-{后缀}`（如 `v1.2.3-issue313`）走 CI 预发布，不传 `latest.json`；打包注入 `AIRSNIP_TEST_*`（打包日 +10 天到期），到期后启动弹窗、确定后打开官网下载页并退出；标题标「测试版」；不删文件、不隔离配置；一键发：`scripts/release-test.ps1 -Issue <号>` |
 | 长截图日志 / 反馈 | ADR 0046 / SYS-8 | 长截图日志不含密码、可删；「我要反馈」只写纯文本到剪贴板，不收集用户名 / 保存路径 / 截图内容 |
 
 ## 技术栈
@@ -71,6 +72,7 @@
 - 许可证与依赖检查：`cargo deny check`（配置在 `deny.toml`；依赖变更后重跑 `scripts/gen-third-party.ps1` 更新 `THIRD-PARTY.md`）
 - 界面文案扫描：`powershell -NoProfile -File scripts/check-i18n.ps1`（已迁移范围内必须为 0；见 ADR 0047）
 - 发布（CI）：改版本号 → 写 `docs/release-notes/v{版本}.md` → 合并 → 打 `v{版本}` tag 推送；tag 必须与 `Cargo.toml` 一致；tag 含 `-` 为 pre-release 且不上传 `latest.json`；签名用仓库 secret `UPDATE_KEY_HEX`。
+- 发布测试包（ADR 0065）：`pwsh -File scripts/release-test.ps1 -Issue <号>`（等价于打 tag `v{版本}-issue<号>` 推送，CI 自动建预发布并评论到 issue）；打包日 +10 天到期，到期后启动弹窗、点确定打开官网下载页并退出；标题标「测试版」。
 - 官网同步（自动）：发版打完 `v{版本}` tag 后立刻通知 Dagu 监测本次「发布」工作流的 run：先用 `gh run list -R bd-dxg/airsnip -w release.yml -b v{版本} --limit 1 --json databaseId --jq '.[0].databaseId'` 拿到 run id（刚推完 tag 可能还没出现，稍后重查），再调 Dagu MCP 工具 `dagu_execute action=start name=airsnip-site-release-sync params={run_id:"<databaseId>"}`（想在当前会话收到完成回传就用 `dagu_submit`）。Dagu 会用 `gh run watch` 等它跑完、用 `gh run view` 校验是「发布」工作流且结论为 success（预发布 tag 含 `-` 跳过），成功后自动把官网 `D:\code\front-end\airsnip-site` 升到该版本并部署；不用手工改官网，也不用在会话里干等。
 
 ## 开发流程（AI 驱动约定）

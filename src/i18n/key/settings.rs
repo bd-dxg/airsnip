@@ -203,6 +203,8 @@ keys!(
         AboutRewardLine3,
         AboutRewardLine4,
         AboutFeedback,
+        /// 测试包版本行（`{version}` / `{tag}` / `{expire}`，ADR 0065）。
+        AboutTestBuild,
         /// 关于页底部退款提示（第三方购买请向卖方退款）。
         AboutRefundNote,
         AboutLicensesLink,

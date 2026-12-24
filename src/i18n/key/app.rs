@@ -67,6 +67,14 @@ keys!(
         /// `{version}`
         UpdateBalloonBody,
 
+        // ── 测试包（app.test.*，ADR 0065）──
+        /// 测试包过期弹窗标题。
+        TestExpiredTitle,
+        /// `{tag}` / `{build}` / `{expire}` / `{url}`
+        TestExpiredBody,
+        /// 测试包在软件标题后追加的后缀（带前导分隔符）。
+        TestTitleSuffix,
+
         // ── 保存与编码（output.*）──
         /// `{path}` / `{e}`
         SaveWriteFailed,
