@@ -121,6 +121,8 @@ impl App {
             color_index: self.config.color_index,
             line_style: self.config.line_style,
             badge_mark: self.config.badge_mark,
+            // 文字默认样式（issue #320）：贴图二次编辑也沿用上次字体 / 字号 / 描边
+            text: self.config.text.clone(),
             picker_format: self.config.picker_format,
             save: crate::settings::SavePrefs {
                 name_style: self.config.name_style,

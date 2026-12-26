@@ -17,6 +17,19 @@ pub fn families() -> &'static [String] {
     CACHE.get_or_init(|| enumerate().unwrap_or_else(|| vec![DEFAULT_FAMILY.to_string()]))
 }
 
+/// 配置里的字体族名校验（issue #320 / ADR 0047）：空串或系统里不存在时回落默认字体。
+/// 默认字体直接放行，避免默认配置下触发字体枚举拖慢首次呼出。
+pub fn resolve_family(name: &str) -> &str {
+    if name == DEFAULT_FAMILY {
+        return DEFAULT_FAMILY;
+    }
+    if !name.is_empty() && families().iter().any(|f| f == name) {
+        name
+    } else {
+        DEFAULT_FAMILY
+    }
+}
+
 /// 枚举系统字体集（失败返回 None，由调用方回退到默认字体）。
 fn enumerate() -> Option<Vec<String>> {
     let f: &IDWriteFactory = factory()?;
@@ -74,6 +87,16 @@ mod tests {
         );
         assert!(list.windows(2).all(|w| w[0] < w[1]), "族名应严格升序且不重复");
         assert!(list.iter().all(|n| !n.starts_with('@')), "不应含竖排别名");
+    }
+
+    /// 配置字体名解析：默认 / 未知 / 空串都回落默认字体，真实存在的族名保留（issue #320）。
+    #[test]
+    fn resolve_family_falls_back_to_default() {
+        assert_eq!(resolve_family(DEFAULT_FAMILY), DEFAULT_FAMILY);
+        assert_eq!(resolve_family(""), DEFAULT_FAMILY);
+        assert_eq!(resolve_family("不存在的字体 XYZ"), DEFAULT_FAMILY);
+        let some = families().first().map(String::as_str).unwrap_or(DEFAULT_FAMILY);
+        assert_eq!(resolve_family(some), some, "系统存在的族名应原样保留");
     }
 }
 #[test]

@@ -216,49 +216,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_OVERLAY_DONE => {
             if let Some(app) = app_from(hwnd) {
                 app.register_hotkeys(); // 重注册截图期间撤销的贴图热键
-                // 本次保存用过对话框的话，记住格式与目录供下次默认（OUT-2）
-                let mut changed = false;
-                if let Some(ext) = crate::output::recent::last_save_ext_take() {
-                    app.config.last_save_ext = Some(ext);
-                    changed = true;
-                }
-                if let Some(dir) = crate::output::recent::last_save_dir_take() {
-                    app.config.last_save_dir = Some(dir);
-                    changed = true;
-                }
-                // 本次改过色块颜色的话，记住它们（EDT-7，issue #73 后续）
-                if let Some(colors) = crate::editor::colors_take() {
-                    app.config.swatch_colors = colors;
-                    changed = true;
-                }
-                // 上次选中的色块（含渐变）也记住，下次截图沿用（EDT-19）
-                if let Some(i) = crate::editor::color_index_take() {
-                    app.config.color_index = i;
-                    changed = true;
-                }
-                // 本次改过线型的话，记住它（EDT-18，issue #168）
-                if let Some(line) = crate::editor::line_take() {
-                    app.config.line_style = line;
-                    changed = true;
-                }
-                // 本次改过徽标形态的话，记住它（EDT-20，issue #186）
-                if let Some(mark) = crate::editor::badge_take() {
-                    app.config.badge_mark = mark;
-                    changed = true;
-                }
-                // 本次切过取色格式的话，记住它（issue #255）：批量取色不必每次重切
-                if let Some(f) = crate::overlay::picker::format_take() {
-                    app.config.picker_format = f;
-                    changed = true;
-                }
-                // 本次滚轮调过自动水印字号的话，记住它（issue #313）：下次截图沿用
-                if let Some(r) = crate::settings::watermark::font_ratio_take() {
-                    app.config.watermark.font_ratio = r;
-                    changed = true;
-                }
-                if changed {
-                    app.config.save();
-                }
+                // 本次改过的运行时偏好（保存格式/目录、颜色、线型、徽标、取色格式、水印字号、
+                // 文字默认样式）统一写回配置（issue #320）
+                super::writeback::apply_overlay_done(app);
                 // 贴图编辑未走完成消息（取消 / 复制 / 保存）：把隐藏的贴图恢复显示（ADR 0028）
                 if let Some(target) = app.pin_edit_target.take() {
                     crate::pin::show(target);

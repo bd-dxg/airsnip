@@ -403,6 +403,84 @@ fn color_picker_defaults_and_roundtrip() {
     assert!(!back.color_picker);
 }
 
+/// 文字默认样式（issue #320）：默认值；旧配置缺 [text] 回退默认；新值能往返。
+#[test]
+fn text_prefs_defaults_and_roundtrip() {
+    let d = TextPrefs::default();
+    assert_eq!(d.font_family, crate::editor::DEFAULT_FONT_FAMILY);
+    assert_eq!(d.font_size, crate::editor::DEFAULT_FONT_SIZE);
+    assert!(!d.bold && !d.italic && !d.stroke);
+
+    let old: Config = toml::from_str("[hotkey]\nscreenshot_key = 0x70\n").unwrap();
+    assert_eq!(old.text, TextPrefs::default(), "旧配置缺 [text] 应回退默认");
+
+    let cfg = Config {
+        text: TextPrefs {
+            font_family: "SimSun".into(),
+            font_size: 42.0,
+            bold: true,
+            italic: true,
+            stroke: true,
+        },
+        ..Default::default()
+    };
+    let text = toml::to_string_pretty(&cfg).unwrap();
+    let back: Config = toml::from_str(&text).unwrap();
+    assert_eq!(back.text, cfg.text);
+    assert!(text.contains("[text]"), "{text}");
+    assert!(text.contains("stroke = true"), "{text}");
+}
+
+/// 文字默认样式容错（ADR 0047）：单个字段非法只回落该字段，字号超界夹取，整段非法整段回退。
+#[test]
+fn text_prefs_tolerate_bad_fields() {
+    let cfg: Config = toml::from_str("[text]\nfont_size = \"big\"\nstroke = \"yes\"\nitalic = true\n").unwrap();
+    assert_eq!(
+        cfg.text.font_size,
+        crate::editor::DEFAULT_FONT_SIZE,
+        "非数字字号回退默认"
+    );
+    assert!(!cfg.text.stroke, "非布尔描边回退关");
+    assert!(cfg.text.italic, "合法字段保留");
+
+    let cfg: Config = toml::from_str("[text]\nfont_size = 500.0\nfont_family = \"  \"\n").unwrap();
+    assert_eq!(cfg.text.font_size, crate::editor::FONT_SIZE_RANGE.1, "超界夹取");
+    assert_eq!(
+        cfg.text.font_family,
+        crate::editor::DEFAULT_FONT_FAMILY,
+        "空字体名回退默认"
+    );
+
+    let cfg: Config = toml::from_str("[text]\nfont_size = nan\n").unwrap();
+    assert_eq!(
+        cfg.text.font_size,
+        crate::editor::DEFAULT_FONT_SIZE,
+        "非有限字号回退默认"
+    );
+
+    let cfg: Config = toml::from_str("text = \"oops\"\nlongshot_max_height = 12345\n").unwrap();
+    assert_eq!(cfg.text, TextPrefs::default(), "整段类型不对时回退默认");
+    assert_eq!(cfg.longshot_max_height, 12345, "其它配置不受影响");
+}
+
+/// 文字默认样式静态槽：写入后能取出，取出即清空（issue #320）。
+#[test]
+fn text_prefs_memory_roundtrip() {
+    use crate::settings::text::{prefs_store, prefs_take};
+    let _ = prefs_take();
+    assert_eq!(prefs_take(), None);
+    let p = TextPrefs {
+        font_family: "SimSun".into(),
+        font_size: 30.0,
+        bold: true,
+        italic: false,
+        stroke: true,
+    };
+    prefs_store(p.clone());
+    assert_eq!(prefs_take(), Some(p));
+    assert_eq!(prefs_take(), None);
+}
+
 /// 徽标形态（EDT-20）：默认自动编号；旧配置（缺字段）回退编号；新值能往返。
 #[test]
 fn badge_mark_defaults_and_roundtrip() {
