@@ -8,8 +8,8 @@
 use crate::settings::{ToolbarGroup, ToolbarSlot};
 
 use super::{
-    CELL_PAD, CONTENT_HEADER_H, GRID_GAP, GROUP_H, H, Item, NAV_W, PAD, ROW_H, RowId, RowKind, TOGGLE_W, W,
-    mk_row_tall, mk_toggle_cell,
+    CELL_GAP, CELL_PAD, CONTENT_HEADER_H, GRID_GAP, GROUP_H, H, Item, NAV_W, PAD, ROW_H, RowId, RowKind, TOGGLE_W, W,
+    mk_cell, mk_row_tall,
 };
 
 /// 「工具栏」页（EDT-16）：五组 + 组内元素多列紧凑排布。
@@ -34,9 +34,11 @@ pub(super) fn toolbar_rows(mut y: i32, s: f32, items: &mut Vec<Item>) {
         for (i, slot) in g.slots().iter().enumerate() {
             let (col, line) = (i as i32 % cols, i as i32 / cols);
             let x = left + col * (cell_w + gap);
-            let cell = mk_toggle_cell(
+            let cell = mk_cell(
+                RowKind::Toggle,
                 RowId::Toolbar(*slot),
                 slot.label(),
+                None,
                 x,
                 y + line * row_h,
                 cell_w,
@@ -76,8 +78,9 @@ pub(super) fn toolbar_columns(lang: crate::i18n::Lang, s: f32, width: i32) -> us
 fn compute_columns(lang: crate::i18n::Lang, s: f32, width: i32) -> usize {
     let gap = (GRID_GAP as f32 * s) as i32;
     let cellpad = (CELL_PAD as f32 * s) as i32;
+    let cellgap = (CELL_GAP as f32 * s) as i32;
     let toggle = (TOGGLE_W as f32 * s) as i32;
-    // 单元格里标签可用的宽 = cell_w - 2*CELL_PAD - TOGGLE_W
+    // 单元格里标签可用的宽 = cell_w - gap - 2*CELL_PAD - TOGGLE_W（控件紧跟标签右缘）
     let spec =
         crate::render::text::FontSpec::from_parts(&std::sync::Arc::from(lang.ui_family()), 16.0 * s, false, false);
     let need = ToolbarSlot::all()
@@ -86,7 +89,7 @@ fn compute_columns(lang: crate::i18n::Lang, s: f32, width: i32) -> usize {
         .unwrap_or(0);
     for cols in (2..=ToolbarGroup::MAX_COLUMNS).rev() {
         let cell_w = (width - gap * (cols as i32 - 1)) / cols as i32;
-        if need + 2 * cellpad + toggle <= cell_w {
+        if need + cellgap + 2 * cellpad + toggle <= cell_w {
             return cols;
         }
     }
@@ -124,12 +127,14 @@ mod tests {
     /// 工具栏页列数：中文 5 列（与引入 i18n 前一致），英文 / 日文自动降到 4 列。
     /// 这条是「加语言不改代码」的实测锚点 —— 掉到 3 列说明文案变长了，
     /// 去缩短标签，而不是继续降列数（3 列会把页高顶爆）。
+    /// W 加宽到 840（issue #325）后又加了单元格内标签与控件的间距 `CELL_GAP`（让开关紧跟标签），
+    /// 两相抵消：英文 / 日文仍 4 列，中文仍 5 列。
     #[test]
     fn toolbar_columns_follow_label_width() {
         let width = W - NAV_W - PAD * 2;
         assert_eq!(toolbar_columns(Lang::ZhHans, 1.0, width), 5, "中文应保持 5 列");
         assert_eq!(toolbar_columns(Lang::ZhHant, 1.0, width), 5, "繁中与简中同宽");
-        assert_eq!(toolbar_columns(Lang::En, 1.0, width), 4, "英文应降到 4 列");
+        assert_eq!(toolbar_columns(Lang::En, 1.0, width), 4, "英文应保持 4 列");
         assert_eq!(toolbar_columns(Lang::Ja, 1.0, width), 4, "日文应降到 4 列");
     }
 
@@ -141,6 +146,7 @@ mod tests {
                 let w = (W as f32 * s) as i32;
                 let gap = (GRID_GAP as f32 * s) as i32;
                 let cellpad = (CELL_PAD as f32 * s) as i32;
+                let cellgap = (CELL_GAP as f32 * s) as i32;
                 let toggle = (TOGGLE_W as f32 * s) as i32;
                 let width = w - (NAV_W as f32 * s) as i32 - 2 * (PAD as f32 * s) as i32;
                 let cols = toolbar_columns(lang, s, width);
@@ -150,10 +156,10 @@ mod tests {
                     let label = slot.label_in(lang);
                     let (lw, _) = text::measure(label, &spec);
                     assert!(
-                        lw as i32 + 2 * cellpad + toggle <= cell_w,
+                        lw as i32 + cellgap + 2 * cellpad + toggle <= cell_w,
                         "{lang:?} @{s}x：标签「{label}」量宽 {lw} 放不进单元格 \
                          （cell_w {cell_w}，标签区 {}）",
-                        cell_w - 2 * cellpad - toggle
+                        cell_w - cellgap - 2 * cellpad - toggle
                     );
                 }
             }
