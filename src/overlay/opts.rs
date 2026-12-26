@@ -57,6 +57,8 @@ pub struct OverlayOpts {
     pub line_style: crate::editor::LineStyle,
     /// 新建徽标的形态（EDT-20）：来自配置，缺省为自动编号。
     pub badge_mark: crate::editor::BadgeMark,
+    /// 文字默认样式（issue #320）：记住上次使用的字体 / 字号 / 粗斜体 / 描边。
+    pub text: crate::settings::TextPrefs,
     /// 取色器的色值格式（issue #255）：来自配置，缺省为 HEX，切过后记住。
     pub picker_format: crate::overlay::picker::Format,
     /// 保存偏好（OUT-2）：文件名模板、上次格式与上次目录。

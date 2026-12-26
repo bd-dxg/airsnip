@@ -15,6 +15,7 @@ pub mod popmenu;
 pub mod test_build;
 mod tray;
 mod wndproc;
+mod writeback;
 
 use std::sync::atomic::AtomicBool;
 

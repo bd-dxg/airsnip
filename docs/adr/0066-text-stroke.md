@@ -17,11 +17,13 @@
 序号已有圆底，水印是装饰性内容）。`Kind::Text` 的字段与 `bold` / `italic` 同级，
 不新增独立配置项。
 
-### 2. 入口与默认值：第二行工具栏按钮，默认关，会话内记忆
+### 2. 入口与默认值：第二行工具栏按钮，默认关，跨启动持久化
 
-- 文本第二行在 `I`（斜体）右侧加一个单键切换按钮（图标 `format_shapes`），高亮态与 `B` / `I` 一致；
+- 文本第二行在 `I`（斜体）右侧加一个单键切换按钮（图标为描边 A），高亮态与 `B` / `I` 一致；
   第二行控件按 ADR 0020 不出悬停提示，本次不新增文案。
-- 新文字默认不描边；像粗体 / 斜体一样，在本会话内改过一次后成为新文字的默认值，不写配置文件。
+- 新文字默认不描边；像粗体 / 斜体一样改过一次后成为新文字默认值，并在截图结束时写回配置
+  `[text]`（字体族 / 字号 / 粗体 / 斜体 / 描边，issue #320），下次启动沿用；非法值逐字段回退默认（ADR 0047），
+  系统不存在的字体族回落默认字体。
 - 作用目标沿用 `apply_font` 的三级优先级：输入中 > 选中文本对象 > 新建默认值。
 
 ### 3. 宽度与形状：字号 8%、圆角向外扩
@@ -78,3 +80,5 @@
 - `src/overlay/toolbar/{mod,layout,draw}.rs`：`Action::ToggleStroke`、`State::stroke`、第二行按钮。
 - `assets/icons/ui/toolbar/text_stroke.svg`（描边 A，取自用户提供的 `文字描边.svg`）与
   `src/render/icon/data.rs`。
+- `src/settings/text.rs`：`TextPrefs`（`[text]` 段）容错反序列化与静态写回槽；`app/{actions,pin_edit,wndproc}.rs`、
+  `overlay/{opts,init,font/apply,wheel}.rs`、`render/fonts.rs`（`resolve_family`）接线（issue #320）。

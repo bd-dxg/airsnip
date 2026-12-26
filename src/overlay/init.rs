@@ -46,6 +46,7 @@ impl Overlay {
             ui_scale,
             line_style,
             badge_mark,
+            text,
             picker_format,
             pin_edit,
         } = opts;
@@ -110,6 +111,14 @@ impl Overlay {
         // 渐变只存在运行时（ADR 0043）：基准色取当前纯色，套数从 0 起
         let gradient_base = colors[start_color.min(editor::SOLID_COUNT - 1)];
         let gradient = editor::Gradient::nth(gradient_base, 0);
+        // 文字默认样式（issue #320）：字体不在系统字体表里时回落默认字体（ADR 0047）
+        let font_family = crate::render::fonts::resolve_family(&text.font_family).to_string();
+        let font_size = if text.font_size.is_finite() {
+            text.font_size
+                .clamp(editor::FONT_SIZE_RANGE.0, editor::FONT_SIZE_RANGE.1)
+        } else {
+            editor::DEFAULT_FONT_SIZE
+        };
 
         Ok(Self {
             capture,
@@ -167,17 +176,17 @@ impl Overlay {
             line_style,
             line_menu: None,
             blur_radius: editor::DEFAULT_BLUR_RADIUS,
-            font_size: editor::DEFAULT_FONT_SIZE,
+            font_size,
             number_font_size: editor::DEFAULT_NUMBER_FONT_SIZE,
             badge_mark,
             badge_menu: None,
             water: super::water::WaterState::default(),
             watermark,
             corner_seeded: false,
-            font_family: std::sync::Arc::from(editor::DEFAULT_FONT_FAMILY),
-            bold: false,
-            italic: false,
-            stroke: false,
+            font_family: std::sync::Arc::from(font_family),
+            bold: text.bold,
+            italic: text.italic,
+            stroke: text.stroke,
             font_list: None,
             color_panel: None,
             water_drag: None,

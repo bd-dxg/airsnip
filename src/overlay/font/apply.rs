@@ -124,11 +124,12 @@ impl super::super::Overlay {
             &mut self.italic,
             &mut self.stroke,
         ) {
+            self.store_text_prefs();
             self.repaint_toolbar_chrome();
         }
     }
 
-    /// 把本次选择记为新建文本的默认字体（EDT-4）。
+    /// 把本次选择记为新建文本的默认字体（EDT-4），并记入待写回配置的静态槽（issue #320）。
     fn sync_defaults(&mut self, change: &FontChange) {
         match change {
             FontChange::Family(f) => self.font_family = f.clone(),
@@ -137,6 +138,18 @@ impl super::super::Overlay {
             FontChange::Stroke(v) => self.stroke = *v,
             FontChange::Size(v) => self.font_size = v.clamp(editor::FONT_SIZE_RANGE.0, editor::FONT_SIZE_RANGE.1),
         }
+        self.store_text_prefs();
+    }
+
+    /// 把当前文字默认样式记入静态槽，主线程在覆盖层结束时写回配置（issue #320）。
+    pub(in crate::overlay) fn store_text_prefs(&self) {
+        crate::settings::text::prefs_store(crate::settings::TextPrefs {
+            font_family: self.font_family.to_string(),
+            font_size: self.font_size,
+            bold: self.bold,
+            italic: self.italic,
+            stroke: self.stroke,
+        });
     }
 
     /// 第二行按钮的动作分发（由 `apply_action` 转调，避免标注模块膨胀）。

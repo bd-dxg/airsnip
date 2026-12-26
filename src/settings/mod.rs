@@ -9,6 +9,7 @@ mod load;
 pub mod panel;
 pub mod quick_save;
 mod swatch;
+pub mod text;
 pub mod toolbar;
 mod types;
 pub mod watermark;
@@ -25,6 +26,7 @@ pub use types::UpdateMode;
 pub use hotkey::{HotkeyConfig, ToolKeys, UNBOUND};
 pub use quick_save::{ExistingFile, QuickSaveConfig, SaveFormat};
 pub use swatch::{de_swatches, default_swatches};
+pub use text::TextPrefs;
 pub use toolbar::{GroupState, ToolbarConfig, ToolbarGroup, ToolbarSlot};
 pub use types::{DoubleClickAction, NameStyle, PinPosition, SavePrefs, ThemeSetting, UiScale};
 pub use watermark::WatermarkPreset;
@@ -74,6 +76,9 @@ pub struct Config {
     /// 新建徽标的形态（EDT-20，issue #186）：跨截图记忆，缺省为自动编号。
     #[serde(default)]
     pub badge_mark: crate::editor::BadgeMark,
+    /// 文字默认样式（issue #320）：记住上次使用的字体族 / 字号 / 粗斜体 / 描边开关。
+    #[serde(default)]
+    pub text: TextPrefs,
     /// 取色器的色值格式（issue #255）：跨截图记忆，缺省为 HEX。
     /// 批量取色时要 RGB 就不必每次重新切。
     #[serde(default)]
@@ -129,6 +134,7 @@ impl Default for Config {
             color_index: 0,
             line_style: crate::editor::LineStyle::Solid,
             badge_mark: crate::editor::BadgeMark::Num,
+            text: TextPrefs::default(),
             picker_format: crate::overlay::picker::Format::Hex,
             confirm_cancel: true,
             toolbar: ToolbarConfig::default(),

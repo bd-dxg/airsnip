@@ -39,6 +39,7 @@ impl super::Overlay {
                 // 而 `repaint_text_edit` 的脏区不含工具栏：不补这一下，数字不动（issue #222 同族）。
                 // 夹在 10 / 96 上时值没变，不必整条工具栏重绘。
                 if changed {
+                    self.store_text_prefs();
                     self.repaint_toolbar_chrome();
                 }
             }
@@ -79,7 +80,11 @@ impl super::Overlay {
                 self.line_width = (self.line_width + step).clamp(1.0, 32.0);
             }
             crate::editor::Tool::Text => {
-                self.font_size = (self.font_size + step).clamp(10.0, 96.0);
+                let next = (self.font_size + step).clamp(10.0, 96.0);
+                if (next - self.font_size).abs() > 0.01 {
+                    self.font_size = next;
+                    self.store_text_prefs();
+                }
             }
             crate::editor::Tool::Blur => self.blur_radius = (self.blur_radius + step).clamp(4.0, 64.0),
             // EDT-12：序号徽标随字号缩放
@@ -241,6 +246,10 @@ impl super::Overlay {
         self.doc.commit(changed);
         if !changed {
             return;
+        }
+        // 文本字号变了：同步记住默认样式（issue #320）
+        if matches!(self.doc.objects().get(i).map(|o| &o.kind), Some(Kind::Text { .. })) {
+            self.store_text_prefs();
         }
         // EDT-23：水印滚轮调字号 / 缩放框会让内容块缓存失效（源图重采样 / DirectWrite 栅格化），
         // 滚动期间先降分辨率，停手 250ms 后恢复（见 `water_preview`）
