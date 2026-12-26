@@ -93,7 +93,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
 
         SaveNotify => "快速儲存後顯示通知",
         SaveAlsoCopy => "同時複製到剪貼簿",
-        SaveDir => "儲存位置（點擊更換）",
+        SaveDir => "快速儲存位置（點擊更換）",
         SaveName => "檔案名稱",
         SaveFormat => "格式",
         SaveOnExist => "如果檔案存在",
@@ -121,7 +121,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         WaterColorPurple => "紫色",
         WaterColorPink => "玫紅",
         WaterColorBrown => "棕色",
-        SaveDirMissing => "資料夾還不存在：{dir}\n先存一張圖，或點「儲存位置」換成已存在的資料夾。",
+        SaveDirMissing => "資料夾還不存在：{dir}\n先存一張圖，或點「快速儲存位置」換成已存在的資料夾。",
         SaveTemplateEmpty => "儲存路徑範本為空：請在設定「儲存」頁填寫路徑。",
         SaveTemplateNoName => "儲存路徑範本只寫到資料夾，缺少檔案名稱：請補上檔案名稱（可含變數）。",
         SaveNameInvalidChars => "檔案名稱「{name}」包含 Windows 不允許的字元（< > : \" | ? *）。",
