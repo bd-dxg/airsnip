@@ -112,6 +112,7 @@ impl crate::overlay::Overlay {
             toolbar::Action::FontPick
             | toolbar::Action::ToggleBold
             | toolbar::Action::ToggleItalic
+            | toolbar::Action::ToggleStroke
             | toolbar::Action::FontSmaller
             | toolbar::Action::FontLarger
             | toolbar::Action::FontSize => return self.on_font_action(action),

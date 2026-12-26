@@ -157,6 +157,7 @@ mod tests {
                 font_family: std::sync::Arc::from(crate::editor::DEFAULT_FONT_FAMILY),
                 bold: false,
                 italic: true,
+                stroke: false,
                 wrap: Some(62.0),
                 size: (60.0, 76.0),
             },

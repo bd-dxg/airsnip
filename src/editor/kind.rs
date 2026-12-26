@@ -31,6 +31,7 @@ pub enum Kind {
     },
     /// EDT-4 文本：`pos` 为文字左上角；`text` 为内容（共享字符串，保持对象 Clone）；
     /// `font_size` 字号（物理像素）；`font_family` 字体族名；`bold`/`italic` 粗体与斜体；
+    /// `stroke` 自动反色描边（ADR 0066：宽度随字号 8%、圆角向外扩、不参与包围盒与折行）；
     /// `size` 为测量缓存（文字宽高，不含内边距），由渲染层测量后写入。
     Text {
         pos: Point,
@@ -39,6 +40,7 @@ pub enum Kind {
         font_family: std::sync::Arc<str>,
         bold: bool,
         italic: bool,
+        stroke: bool,
         /// 自动折行的可用宽度（issue #221）：`None` = 不折行（老行为）。
         /// 创建时按「选区右边界 − 文字起点」定一次（`textinput::commit_text`），
         /// 之后拖选区不重排，双击再编辑提交时按当时选区刷新；缩放对象时跟着横向比例缩。

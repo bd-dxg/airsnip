@@ -180,10 +180,11 @@ pub struct Overlay {
     badge_mark: crate::editor::BadgeMark,
     /// 展开中的徽标形态下拉（EDT-20）。
     badge_menu: Option<toolbar::badgemenu::BadgeMenu>,
-    /// 新建文本对象的默认字体族、粗体、斜体（EDT-4，第二行工具栏可改）。
+    /// 新建文本对象的默认字体族、粗体、斜体、描边（EDT-4 / ADR 0066，第二行工具栏可改）。
     font_family: std::sync::Arc<str>,
     bold: bool,
     italic: bool,
+    stroke: bool,
     /// 展开中的字体列表面板（EDT-4）。
     font_list: Option<toolbar::fontlist::FontPanel>,
     /// 展开中的取色面板（EDT-7，issue #73；双击色块打开）。

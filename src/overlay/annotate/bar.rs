@@ -8,7 +8,7 @@ use super::style::{fill_enabled_for, gradient_enabled_for, line_enabled_for};
 
 impl super::super::Overlay {
     pub(in crate::overlay) fn bar_state(&self) -> toolbar::State {
-        let (font_family, font_size, bold, italic) = self.font_state();
+        let (font_family, font_size, bold, italic, stroke) = self.font_state();
         let tool = self.mode.tool();
         // EDT-23：水印滑杆 / 分段按钮显示的是**目标对象**的值（选中水印时以它为准）
         let (water_kind, water_tile, water_alpha, water_gap) = self.water_row();
@@ -28,6 +28,7 @@ impl super::super::Overlay {
             font_family,
             bold,
             italic,
+            stroke,
             font_size,
             font_open: self.font_list.is_some(),
             hover: self.tip.hover_button(),

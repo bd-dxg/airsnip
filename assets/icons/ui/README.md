@@ -7,7 +7,7 @@
 
 ```
 ui/
-  toolbar/   # 覆盖层工具栏 24 个按钮（圆角开关已移除，改为对象上的圆角控制柄；ADR 0036 新增「移动」；ADR 0041 新增「快存」）
+  toolbar/   # 覆盖层工具栏 25 个按钮（圆角开关已移除，改为对象上的圆角控制柄；ADR 0036 新增「移动」；ADR 0041 新增「快存」；ADR 0066 新增「文字描边」）
   status/    # 长截图状态条
   panel/     # 设置面板行内按钮（快捷键行的清除按钮）
 ```
@@ -43,8 +43,9 @@ v0.6.0 起整套图标统一取自 Material Symbols，它们的网格与线宽�
 填充变体才是可读的。其他图标保持 outlined。
 
 **项目自制**：`toolbar/watermark.svg` 不取自 Material Symbols，是项目自绘的图形（EDT-23），
-与仓库同授权（GPL-3.0-only），viewBox 为 `0 0 1024 1024`。自制素材同样要满足上面的文件规格
-（只留 `<path>` + `fill="currentColor"`，去掉水印工具导出的 `width`/`height`/`class`/`id`）。
+与仓库同授权（GPL-3.0-only），viewBox 为 `0 0 1024 1024`。`toolbar/text_stroke.svg`（ADR 0066）
+也是自制：直接采用用户提供的 `文字描边.svg`（描边 A）简化成单路径单色图标。
+自制素材同样要满足上面的文件规格（只留 `<path>` + `fill="currentColor"`，去掉水印工具导出的 `width`/`height`/`class`/`id`）。
 
 > **待办：`line` / `ellipse` 目前是占位图标**（手写几何路径，仅满足下方文件规格与墨水率区间），
 > 尚未取自 Material Symbols。issue #134 先交付功能，图标待后续替换为同套素材，并同步更新本表。
@@ -72,6 +73,7 @@ v0.6.0 起整套图标统一取自 Material Symbols，它们的网格与线宽�
 | `toolbar/copy.svg` | `content_copy` |
 | `toolbar/save.svg` | `save` |
 | `toolbar/bold.svg` / `italic.svg` | `format_bold` / `format_italic` |
+| `toolbar/text_stroke.svg` | **自制**（描边 A，取自用户提供的 `文字描边.svg`；ADR 0066） |
 | `toolbar/minus.svg` / `plus.svg` | `remove` / `add` |
 | `status/check.svg` / `cross.svg` | `check` / `close` |
 | `panel/delete.svg` | `delete` |

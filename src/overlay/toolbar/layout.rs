@@ -160,6 +160,8 @@ pub fn layout_ex(
                 c2.sep();
                 item2(&mut c2, btn, Action::ToggleBold);
                 item2(&mut c2, btn, Action::ToggleItalic);
+                // ADR 0066：文字描边开关
+                item2(&mut c2, btn, Action::ToggleStroke);
                 c2.sep();
                 item2(&mut c2, btn, Action::FontSmaller);
                 item2(&mut c2, ui.px(SIZE_W_BASE), Action::FontSize);

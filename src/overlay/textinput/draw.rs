@@ -16,19 +16,33 @@ const SEL_FILL_ALPHA: u8 = 96;
 pub(in crate::overlay) fn draw_edit(pixmap: &mut Pixmap, edit: &TextEdit, color: [u8; 4], ui: Ui) {
     let pad = crate::editor::text::pad(edit.font_size);
 
+    // 描边自动选色（ADR 0066）在读全选高亮之前采样，避免把强调色当成背景
+    let stroke = edit.stroke.then(|| {
+        let size = crate::render::text::measure_wrapped(&edit.display(), &edit.spec(), edit.wrap);
+        crate::render::text::stroke_for(
+            pixmap,
+            edit.pos,
+            size,
+            edit.font_size,
+            color,
+            tiny_skia::Transform::identity(),
+        )
+    });
+
     // 全选高亮（issue #220）：本批只有「全选 / 无」两态，整块半透明底就够，
     // 不需要按行拆的选区模型；画在文字之前，重叠处按 alpha 混合。
     if edit.select_all && !edit.number && !edit.chars.is_empty() {
         draw_select_all(pixmap, edit, pad);
     }
 
-    // 文本（已确认 + 组合串）：带折行宽度（issue #221）
-    crate::render::text::draw_wrapped(
+    // 文本（已确认 + 组合串）：带折行宽度（issue #221）与可选描边（ADR 0066）
+    crate::render::text::draw_wrapped_stroked(
         pixmap,
         edit.pos,
         &edit.display(),
         &edit.spec(),
         color,
+        stroke,
         tiny_skia::Transform::identity(),
         edit.wrap,
     );

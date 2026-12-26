@@ -177,6 +177,7 @@ impl Overlay {
             font_family: std::sync::Arc::from(editor::DEFAULT_FONT_FAMILY),
             bold: false,
             italic: false,
+            stroke: false,
             font_list: None,
             color_panel: None,
             water_drag: None,

@@ -241,7 +241,11 @@ pub fn remeasure(kind: &mut Kind) {
 }
 
 mod draw;
-pub(crate) use draw::{draw, draw_wrapped};
+mod outline;
+mod renderer;
+mod stroke;
+pub(crate) use draw::{draw, draw_wrapped, draw_wrapped_stroked};
+pub use stroke::{STROKE_RATIO, stroke_color, stroke_for, stroke_width};
 
 #[cfg(test)]
 mod tests {
@@ -294,6 +298,7 @@ mod tests {
             font_family: std::sync::Arc::from(DEFAULT_FAMILY),
             bold: false,
             italic: false,
+            stroke: false,
             wrap: None,
             size: (0.0, 0.0),
         };
@@ -369,6 +374,7 @@ mod tests {
             font_family: std::sync::Arc::from(DEFAULT_FAMILY),
             bold: false,
             italic: false,
+            stroke: false,
             wrap,
             size: (0.0, 0.0),
         };
@@ -381,6 +387,33 @@ mod tests {
         };
         assert!(b.1 > a.1, "折行的文本应更高：{a:?} vs {b:?}");
         assert!(b.0 <= 201.0, "折行后宽度应受限：{b:?}");
+    }
+
+    /// ADR 0066：描边宽度随字号 8%；开启描边不改变测量尺寸、包围盒与命中。
+    #[test]
+    fn stroke_width_and_geometry_are_independent() {
+        assert!((stroke_width(24.0) - 1.92).abs() < 1e-5);
+        assert_eq!(stroke_width(0.0), 0.0);
+        let make = |stroke: bool| Kind::Text {
+            pos: Point::new(10.0, 20.0),
+            text: std::sync::Arc::from("描边不改变几何"),
+            font_size: 24.0,
+            font_family: std::sync::Arc::from(DEFAULT_FAMILY),
+            bold: false,
+            italic: false,
+            stroke,
+            wrap: Some(120.0),
+            size: (0.0, 0.0),
+        };
+        let (mut plain, mut stroked) = (make(false), make(true));
+        remeasure(&mut plain);
+        remeasure(&mut stroked);
+        let style = crate::editor::Style::new([255, 255, 255, 255], 2.0);
+        assert_eq!(plain.bounds(&style), stroked.bounds(&style), "描边不应参与几何");
+        let (Kind::Text { size: a, .. }, Kind::Text { size: b, .. }) = (&plain, &stroked) else {
+            panic!("应仍是文本")
+        };
+        assert_eq!(a, b, "描边不应改变测量缓存");
     }
 
     /// 未知 / 空字体族名必须回退到默认字体且不得崩溃。

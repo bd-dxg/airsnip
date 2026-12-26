@@ -35,6 +35,8 @@ pub(super) struct TextEdit {
     pub font_family: std::sync::Arc<str>,
     pub bold: bool,
     pub italic: bool,
+    /// ADR 0066：自动反色描边开关（仅普通文本生效，序号 / 水印输入时恒为 false）。
+    pub stroke: bool,
     /// EDT-12：本次输入是在改序号标记的编号（只收数字字符，提交时写回 `n`）。
     pub number: bool,
     /// EDT-23：本次输入是在改水印的文字（提交时写回 `WaterContent::Text`，不进输区折行）。
@@ -221,6 +223,7 @@ mod tests {
             font_family: std::sync::Arc::from(crate::editor::DEFAULT_FONT_FAMILY),
             bold: false,
             italic: false,
+            stroke: false,
             number: false,
             water: false,
             select_all: false,

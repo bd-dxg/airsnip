@@ -1,104 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! 文本栅格化（EDT-4 / issue #221）：`IDWriteTextLayout` → 自定义 `IDWriteTextRenderer`
-//! → `IDWriteBitmapRenderTarget`（内存 DIB，黑字白底）→ 反色取覆盖度并与目标色混合。
+//! 文本绘制（EDT-4 / issue #221 / ADR 0066）：栅格化在 `renderer`，本模块负责把
+//! 覆盖度混进目标像素图（可选描边膨胀一层，再画字形本身）。
 //!
-//! 从 `render::text` 拆出（那里加完折行 API 后撞了单文件 300 行硬上限）：
-//! 量测 / 折行 / 光标查询留在父模块，这里只负责把字形画进像素图。
+//! 从 `render::text` 拆出：量测 / 折行 / 光标查询留在父模块，这里只管把字形画进像素图。
 
 use tiny_skia::{Pixmap, Transform};
-use windows::Win32::Foundation::COLORREF;
-use windows::Win32::Graphics::DirectWrite::*;
-use windows::Win32::Graphics::Gdi::{DeleteDC, DeleteObject, GdiFlush, HBITMAP, HDC, PatBlt, WHITENESS};
-use windows::core::{BOOL, IUnknown, Ref, Result, implement};
 
 use crate::editor::Point;
-
-/// 自定义文字器：只把字形转发给位图渲染目标（黑字白底），忽略下划线/删除线。
-// 实现目标为 `Renderer_Impl`（windows-implement 0.60 约定），字段经 `this` 访问。
-#[implement(IDWriteTextRenderer)]
-struct Renderer {
-    target: IDWriteBitmapRenderTarget,
-    params: IDWriteRenderingParams,
-}
-
-impl IDWritePixelSnapping_Impl for Renderer_Impl {
-    fn IsPixelSnappingDisabled(&self, _: *const core::ffi::c_void) -> Result<BOOL> {
-        Ok(false.into())
-    }
-
-    fn GetCurrentTransform(&self, _: *const core::ffi::c_void, transform: *mut DWRITE_MATRIX) -> Result<()> {
-        unsafe {
-            *transform = DWRITE_MATRIX {
-                m11: 1.0,
-                m12: 0.0,
-                m21: 0.0,
-                m22: 1.0,
-                dx: 0.0,
-                dy: 0.0,
-            };
-        }
-        Ok(())
-    }
-
-    fn GetPixelsPerDip(&self, _: *const core::ffi::c_void) -> Result<f32> {
-        Ok(1.0)
-    }
-}
-
-impl IDWriteTextRenderer_Impl for Renderer_Impl {
-    fn DrawGlyphRun(
-        &self,
-        _ctx: *const core::ffi::c_void,
-        x: f32,
-        y: f32,
-        mode: DWRITE_MEASURING_MODE,
-        run: *const DWRITE_GLYPH_RUN,
-        _desc: *const DWRITE_GLYPH_RUN_DESCRIPTION,
-        _effect: Ref<IUnknown>,
-    ) -> Result<()> {
-        unsafe {
-            self.this
-                .target
-                .DrawGlyphRun(x, y, mode, run, &self.this.params, COLORREF(0), None)
-        }?;
-        Ok(())
-    }
-
-    fn DrawUnderline(
-        &self,
-        _: *const core::ffi::c_void,
-        _: f32,
-        _: f32,
-        _: *const DWRITE_UNDERLINE,
-        _: Ref<IUnknown>,
-    ) -> Result<()> {
-        Ok(())
-    }
-
-    fn DrawStrikethrough(
-        &self,
-        _: *const core::ffi::c_void,
-        _: f32,
-        _: f32,
-        _: *const DWRITE_STRIKETHROUGH,
-        _: Ref<IUnknown>,
-    ) -> Result<()> {
-        Ok(())
-    }
-
-    fn DrawInlineObject(
-        &self,
-        _: *const core::ffi::c_void,
-        _: f32,
-        _: f32,
-        _: Ref<IDWriteInlineObject>,
-        _: BOOL,
-        _: BOOL,
-        _: Ref<IUnknown>,
-    ) -> Result<()> {
-        Ok(())
-    }
-}
 
 /// 栅格化文本并混合进 `pixmap`（`tr` 用于导出烘焙的坐标平移）。
 /// `pos` 为文字左上角；`wrap` 为可用宽度（`None` = 不折行，issue #221）。
@@ -111,63 +19,44 @@ pub(crate) fn draw_wrapped(
     tr: Transform,
     wrap: Option<f32>,
 ) {
-    let Some(f) = super::factory() else { return };
-    let (w, h) = super::measure_wrapped(text, spec, wrap);
-    let pad = crate::editor::text::pad(spec.size).ceil() as u32;
-    let cw = (w.ceil() as u32 + pad * 2).max(4);
-    let ch = (h.ceil() as u32 + pad * 2).max(4);
+    draw_impl(pixmap, pos, text, spec, color, None, tr, wrap);
+}
 
-    // 内存 DIB（top-down BGRA），DirectWrite 栅格化画布
-    let Some((dc, bmp)) = crate::render::text_bitmap::create_dib(cw, ch) else {
+/// 带可选描边（ADR 0066）的 `draw_wrapped`：`stroke` 为描边色，`None` = 不描边。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_wrapped_stroked(
+    pixmap: &mut Pixmap,
+    pos: Point,
+    text: &str,
+    spec: &super::FontSpec,
+    color: [u8; 4],
+    stroke: Option<[u8; 4]>,
+    tr: Transform,
+    wrap: Option<f32>,
+) {
+    draw_impl(pixmap, pos, text, spec, color, stroke, tr, wrap);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_impl(
+    pixmap: &mut Pixmap,
+    pos: Point,
+    text: &str,
+    spec: &super::FontSpec,
+    color: [u8; 4],
+    stroke: Option<[u8; 4]>,
+    tr: Transform,
+    wrap: Option<f32>,
+) {
+    let Some(r) = super::renderer::rasterize(text, spec, wrap) else {
         return;
     };
-    let cleanup = |dc: HDC, bmp: HBITMAP| unsafe {
-        let _ = DeleteObject(bmp.into());
-        let _ = DeleteDC(dc);
-    };
-    let target = match unsafe {
-        f.GetGdiInterop()
-            .and_then(|i| i.CreateBitmapRenderTarget(Some(dc), cw, ch))
-    } {
-        Ok(t) => t,
-        Err(_) => {
-            cleanup(dc, bmp);
-            return;
-        }
-    };
-    if unsafe { target.SetPixelsPerDip(1.0) }.is_err() {
-        cleanup(dc, bmp);
-        return;
+    // 覆盖度图：先当描边底图（圆角向外膨胀）再当字形本身
+    if let Some(sc) = stroke {
+        let halo = super::outline::dilate(&r.cov, r.cw, r.ch, super::stroke_width(spec.size));
+        crate::render::text_bitmap::blend_coverage(pixmap, tr, pos, r.pad, r.cw, r.ch, &halo, sc);
     }
-    // 渲染目标的内存 DC：白化 + 读回共用这一个句柄
-    let rt_dc = unsafe { target.GetMemoryDC() };
-    unsafe {
-        let _ = PatBlt(rt_dc, 0, 0, cw as i32, ch as i32, WHITENESS);
-    }
-    let (Some(format), Ok(params)) = (super::create_format(f, spec), unsafe { f.CreateRenderingParams() }) else {
-        cleanup(dc, bmp);
-        return;
-    };
-    let width = wrap.map_or(super::MAX_LAYOUT, |v| v.max(1.0));
-    let Ok(layout) = (unsafe { f.CreateTextLayout(&super::utf16(text), &format, width, super::MAX_LAYOUT) }) else {
-        cleanup(dc, bmp);
-        return;
-    };
-    let renderer = Renderer { target, params };
-    let renderer: super::IDWriteTextRenderer = renderer.into();
-    // origin 取 (pad, pad)：字形在 DIB 中相对四周内边距居中，blend 时映射回 pos 即为文字左上角
-    if unsafe { layout.Draw(None, &renderer, pad as f32, pad as f32) }.is_err() {
-        cleanup(dc, bmp);
-        return;
-    }
-    let _ = unsafe { GdiFlush() };
-    // 字形绘制在 render target 内部位图上，用 GetDIBits 读回像素
-    let Some(px) = crate::render::text_bitmap::read_glyphs(rt_dc, cw, ch) else {
-        cleanup(dc, bmp);
-        return;
-    };
-    crate::render::text_bitmap::blend_glyphs(pixmap, tr, pos, pad, cw, ch, &px, color);
-    cleanup(dc, bmp);
+    crate::render::text_bitmap::blend_coverage(pixmap, tr, pos, r.pad, r.cw, r.ch, &r.cov, color);
 }
 
 /// 不折行的 `draw_wrapped`（徽标、工具栏提示、尺寸提示等界面文字）。
@@ -258,6 +147,40 @@ mod tests {
         };
         assert_eq!(count(false), 0, "平移后左侧不应有字形");
         assert!(count(true) > 0, "平移后右侧应有字形");
+    }
+
+    /// ADR 0066：带描边绘制时，白色文字外侧出现黑色描边像素；不描边则没有。
+    #[test]
+    fn stroke_draws_dark_halo_around_white_text() {
+        let spec = FontSpec::new(32.0);
+        let stroke = crate::render::text::stroke_color([255, 255, 255, 255]);
+        let dark = |pm: &Pixmap| {
+            pm.data()
+                .chunks_exact(4)
+                .filter(|px| px[0] < 40 && px[1] < 40 && px[2] < 40)
+                .count()
+        };
+        let white = |pm: &Pixmap| pm.data().chunks_exact(4).filter(|px| px[0] > 200).count();
+        let make = |stroked: bool| {
+            let mut p = Pixmap::new(160, 80).unwrap();
+            p.fill(tiny_skia::Color::from_rgba8(128, 128, 128, 255));
+            draw_wrapped_stroked(
+                &mut p,
+                Point::new(10.0, 10.0),
+                "测试",
+                &spec,
+                [255, 255, 255, 255],
+                stroked.then_some(stroke),
+                Transform::identity(),
+                None,
+            );
+            p
+        };
+        let plain = make(false);
+        let stroked = make(true);
+        assert_eq!(dark(&plain), 0, "不描边时不应出现近黑像素");
+        assert!(dark(&stroked) > 40, "描边应画出黑色外圈：{}", dark(&stroked));
+        assert!(white(&stroked) > 40, "字形本身仍应为白色：{}", white(&stroked));
     }
 
     /// issue #221：带折行宽度绘制时，字形分布到多行（而不是溢出宽度继续向右）。

@@ -94,10 +94,12 @@ pub struct State {
     pub line_open: bool,
     pub can_undo: bool,
     pub can_redo: bool,
-    /// 第二行（EDT-4）：当前字体族、粗体/斜体、字号与字体面板是否展开。
+    /// 第二行（EDT-4）：当前字体族、粗体/斜体、描边、字号与字体面板是否展开。
     pub font_family: Arc<str>,
     pub bold: bool,
     pub italic: bool,
+    /// ADR 0066：文字描边开关（第二行）开关高亮。
+    pub stroke: bool,
     pub font_size: f32,
     pub font_open: bool,
     /// 悬停中的按钮（EDT-10）：立即给底色，气泡延迟出现。
@@ -153,6 +155,8 @@ pub enum Action {
     ToggleBold,
     /// EDT-4：斜体开关。
     ToggleItalic,
+    /// ADR 0066：文字描边开关（自动反色、宽度随字号 8%）。
+    ToggleStroke,
     /// EDT-4：字号减小 / 增大（每步 2px）。
     FontSmaller,
     FontLarger,
@@ -538,9 +542,9 @@ mod tests {
                 assert!(w[0].0.x + w[0].0.w <= w[1].0.x, "元素重叠：{:?} / {:?}", w[0].0, w[1].0);
             }
         }
-        // 元素顺序与数量（EDT-7 工具栏结构 + ADR 0036 移动按钮 + EDT-4 第二行）
+        // 元素顺序与数量（EDT-7 工具栏结构 + ADR 0036 移动按钮 + EDT-4 第二行 + ADR 0066 描边）
         let actions: Vec<Action> = bar.hits.iter().map(|(_, a)| *a).collect();
-        assert_eq!(actions.len(), 30);
+        assert_eq!(actions.len(), 31);
         // ADR 0036：「移动」排在工具组首位，框选完成后高亮的就是它
         assert_eq!(actions[0], Action::Move);
         assert_eq!(actions[1..12], Tool::ALL.map(Action::Tool));
@@ -566,6 +570,7 @@ mod tests {
                 Action::FontPick,
                 Action::ToggleBold,
                 Action::ToggleItalic,
+                Action::ToggleStroke,
                 Action::FontSmaller,
                 Action::FontSize,
                 Action::FontLarger
@@ -809,6 +814,7 @@ mod tests {
             font_family: std::sync::Arc::from("Microsoft YaHei UI"),
             bold: false,
             italic: false,
+            stroke: false,
             font_size: 24.0,
             font_open: false,
             hover: None,
