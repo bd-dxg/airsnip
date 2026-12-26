@@ -9,7 +9,8 @@ use crate::overlay::geometry::SelRect;
 use super::toolbar_layout::toolbar_rows;
 use super::{
     CELLPAD, GRID_GAP, H, Item, KEY_ROW_H, KeyGroup, KeyRowSpec, NAV_W, PAD, QR_ROW_H, ROW_H, RowId, RowKind, SaveTab,
-    Section, TabId, W, mk_key_cell, mk_row, mk_row_tall, mk_row_wide, rows_of, save_tab_specs, tab_bar,
+    Section, TabId, W, appearance_rows, general_rows, mk_key_cell, mk_row, mk_row_tall, mk_row_wide, rows_of,
+    save_tab_specs, tab_bar,
 };
 
 /// 指定分类的内容行（`group` 只影响快捷键页：画哪一组的键帽；
@@ -30,96 +31,9 @@ pub(super) fn section_rows(
         *y += (ROW_H as f32 * s) as i32;
     };
     match section {
+        // 开关网格页（ADR 0068 / issue #325）：格子清单与排布在 `grid`（sections 保持 ≤300 行）
         Section::General => {
-            push(
-                RowId::Autostart,
-                RowKind::Toggle,
-                K::GeneralAutostart.text(),
-                &mut y,
-                items,
-            );
-            push(
-                RowId::ConfirmCancel,
-                RowKind::Toggle,
-                K::GeneralConfirmCancel.text(),
-                &mut y,
-                items,
-            );
-            // 界面语言（I18N-1 / ADR 0047）：一行真下拉，选项 = 跟随系统 + 四门语言。
-            push(RowId::Lang, RowKind::Select, K::GeneralLanguage.text(), &mut y, items);
-            // 贴图位置与双击动作都是一行开关（ADR 0036）：行数不变，行高也没变，
-            // 但面板少一行就少 46px——之前“原位置 / 屏幕中间”占两行单选。
-            // 这两行的**显示文案随开关状态变**（`draw::toggle_label`），这里写默认（关）态的文字作兼底。
-            push(
-                RowId::PinPosCenter,
-                RowKind::Toggle,
-                K::GeneralPinOriginal.text(),
-                &mut y,
-                items,
-            );
-            push(
-                RowId::DoubleClick,
-                RowKind::Toggle,
-                K::GeneralDoubleClickCopy.text(),
-                &mut y,
-                items,
-            );
-            // 窗口吸附（CAP-6 / ADR 0037，issue #62）：单一布尔开关，文案不随状态变
-            push(
-                RowId::WindowSnap,
-                RowKind::Toggle,
-                K::GeneralWindowSnap.text(),
-                &mut y,
-                items,
-            );
-            // 控件级捕捉（ADR 0039）：依赖窗口吸附；关掉后层级止于整窗
-            push(
-                RowId::ControlSnap,
-                RowKind::Toggle,
-                K::GeneralControlSnap.text(),
-                &mut y,
-                items,
-            );
-            // 首屏快捷键提示（ADR 0057，issue #271）：纯视觉偏好，关掉不影响任何按键
-            push(
-                RowId::KeyHints,
-                RowKind::Toggle,
-                K::GeneralKeyHints.text(),
-                &mut y,
-                items,
-            );
-            // 屏幕吸色（issue #255 / ADR 0055，issue #281 加开关，默认开）：纯视觉偏好，
-            // 关掉后移动态不显示取色浮层，`C` / `Shift` / 方向键微调一并失效
-            push(
-                RowId::ColorPicker,
-                RowKind::Toggle,
-                K::GeneralColorPicker.text(),
-                &mut y,
-                items,
-            );
-            // 长截图日志（SYS-9 / ADR 0046，issue #200）：日志**常开**，不设开关——
-            // “先让用户去开个开关”只是把「不会设环境变量」换成「没开开关」，问题照旧。
-            // 这里只给「把文件取出来」的入口；标签兼写隐私边界（不含密码 / 可删）。
-            push(
-                RowId::OpenLogFolder,
-                RowKind::Button,
-                K::GeneralOpenLogFolder.text(),
-                &mut y,
-                items,
-            );
-            // 配置文件位置（ADR 0067）：只读一行，右侧显示当前实际路径（便携目录 / 回退的 AppData）；
-            // 路径较长，用宽行撑到内容区右缘（与保存页目录 / 预览同口径）
-            let path_label = K::GeneralConfigPath.text();
-            let spec = crate::render::text::FontSpec::new(16.0 * s);
-            let (lw, _) = crate::render::text::measure(path_label, &spec);
-            items.push(Item::Row(mk_row_wide(
-                RowId::ConfigPath,
-                RowKind::Readonly,
-                path_label,
-                lw,
-                y,
-                s,
-            )));
+            general_rows(items, y0, s);
         }
         Section::Toolbar => toolbar_rows(y, s, items),
         Section::Hotkeys => hotkey_rows(y0, s, group, bar, items),
@@ -128,18 +42,7 @@ pub(super) fn section_rows(
             SaveTab::Watermark => watermark_rows(y0, s, bar, items),
         },
         Section::Appearance => {
-            push(
-                RowId::ThemeFollow,
-                RowKind::Radio,
-                K::ThemeFollowSystem.text(),
-                &mut y,
-                items,
-            );
-            push(RowId::ThemeLight, RowKind::Radio, K::ThemeLight.text(), &mut y, items);
-            push(RowId::ThemeDark, RowKind::Radio, K::ThemeDark.text(), &mut y, items);
-            for m in crate::settings::UiScale::ALL {
-                push(super::ui_scale_row(m), RowKind::Radio, m.title(), &mut y, items);
-            }
+            appearance_rows(items, y0, s);
         }
         Section::About => {
             push(RowId::About, RowKind::About, K::AboutAppName.text(), &mut y, items);

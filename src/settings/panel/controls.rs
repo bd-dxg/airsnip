@@ -6,6 +6,10 @@
 use crate::i18n::SettingsKey as K;
 use crate::settings::{ToolbarGroup, ToolbarSlot};
 
+mod grid;
+mod grid_pages;
+#[cfg(test)]
+mod grid_tests;
 mod keyrows;
 mod keys;
 mod layout;
@@ -14,6 +18,8 @@ mod scale;
 mod sections;
 mod tabs;
 mod toolbar_layout;
+use grid::*;
+use grid_pages::*;
 pub use keyrows::*;
 pub use keys::*;
 pub use layout::*;
@@ -21,8 +27,8 @@ pub use rows::*;
 pub use scale::*;
 pub use tabs::*;
 
-/// 窗口内容总宽（横向桌面窗口，宽高比约 1.4）。
-pub const W: i32 = 720;
+/// 窗口内容总宽（横向桌面窗口，宽高比约 1.52，issue #325）。
+pub const W: i32 = 840;
 /// 窗口内容总高：固定值，避免切换分类时窗口上下跳动。
 /// 最高的分类是「关于」：内容高 516（含微信赞赏码块 200）+ 底部退款提示条 24
 /// （`footer`，仅关于页绘制）+ 底部内边距 8，故取 552。
@@ -54,6 +60,9 @@ pub const QR_ROW_H: i32 = 200;
 pub const GROUP_H: i32 = 24;
 /// 「工具栏」页单元格的水平内边距（多列布局，比整行小）。
 pub const CELL_PAD: i32 = 6;
+/// 多列单元格内标签与控件（开关 / 单选圈）的间距（issue #325 反馈）：控件紧跟标签右侧，
+/// 不再贴到格子右缘——加宽后格子变宽，贴右缘会让控件离右邻标签更近、分不清归属。
+pub const CELL_GAP: i32 = 10;
 /// 开关胶囊宽度（绘制与命中共用，避免两处各写一份）。
 pub const TOGGLE_W: i32 = 36;
 /// 快捷键行右侧清除按钮边长（与键帽同高，视觉上齐平）。
@@ -521,15 +530,16 @@ mod tests {
                 .collect();
             let expected = match sec {
                 Section::General => vec![
+                    // 8 个开关集中在网格里，语言 / 日志按钮 / 配置路径三行整行排在网格之后（ADR 0068）
                     RowId::Autostart,
                     RowId::ConfirmCancel,
-                    RowId::Lang,
                     RowId::PinPosCenter,
                     RowId::DoubleClick,
                     RowId::WindowSnap,
                     RowId::ControlSnap,
                     RowId::KeyHints,
                     RowId::ColorPicker,
+                    RowId::Lang,
                     RowId::OpenLogFolder,
                     RowId::ConfigPath,
                 ],
