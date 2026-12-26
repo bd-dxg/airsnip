@@ -24,6 +24,7 @@
 | CRT 链接 | ADR 0021 | 禁止移除 `.cargo/config.toml` 的 `+crt-static`（去掉会缺 `VCRUNTIME140.dll`） |
 | 长期形态 | ADR 0035 | 不把截图内容发往任何外部服务；OCR/翻译已撤销（旧实现留 ADR 0022），不要恢复 |
 | 配置容错 | ADR 0047 | `Config::load` 失败会 `unwrap_or_default()` 重置全部设置；枚举 / 自定义类型必须手写容错反序列化，未知值回落默认 |
+| 配置位置 | ADR 0067 | 配置固定跟随 exe 同目录（便携），不设开关；不可写回退 `%APPDATA%\airsnip`；旧 `%APPDATA%` 配置首次启动原样复制（保留旧文件）；更新暂存同目录 `update\` |
 | 覆盖层画布 | ADR 0028 / 0059 | 覆盖层画布坐标 ↔ 屏幕坐标统一走 `annotate::output::to_screen`；贴图编辑模式选区锁定（`locked_selection`）且 `bar_limit` 传 `None` |
 | 多屏定位 | ADR 0059 / 0060 | 工具栏、尺寸提示、托盘菜单、设置窗口都按光标所在显示器的 `rcWork` 夹取，禁用 `SM_CXSCREEN`；工作区只夹位置，不参与「放上还是放下」的方向决策 |
 | 界面缩放 | ADR 0016 | 界面按光标所在显示器缩放（`Ui::resolve`）；标注内容（线宽 / 字号 / 文字）不缩放，那是导出内容 |

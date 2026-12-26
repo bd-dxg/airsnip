@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! 配置（SYS-5）：`%APPDATA%\airsnip\config.toml`，缺失或损坏时回退默认值。
+//! 配置（SYS-5）：程序所在目录的 `config.toml`（不可写时回退 `%APPDATA%\airsnip`，ADR 0067），
+//! 缺失或损坏时回退默认值。
 //!
 //! 分工：本文件根结构 `Config` 与默认值，`types` 配置枚举与保存偏好，
-//! `load` 读取 / 迁移 / 落盘，`swatch` 色块迁移（EDT-19）。
+//! `load` 读取 / 迁移 / 落盘，`location` 配置目录判定与旧配置迁移，`swatch` 色块迁移（EDT-19）。
 
 pub mod hotkey;
 mod load;
+pub mod location;
 pub mod panel;
 pub mod quick_save;
 mod swatch;

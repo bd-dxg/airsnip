@@ -67,6 +67,16 @@ keys!(
         /// `{version}`
         UpdateBalloonBody,
 
+        // ── 启动提示合并气泡（app.startup.*，ADR 0067）──
+        /// 合并气泡标题（配置回退 / 配置迁移 / 自启旧路径，多条合成一条）。
+        StartupNoteTitle,
+        /// exe 目录不可写、回退到 `%APPDATA%\airsnip`。
+        StartupNoteFallback,
+        /// 旧配置已复制到程序目录。
+        StartupNoteMigrated,
+        /// 自启任务计划仍指向旧路径。
+        StartupNoteAutostartStale,
+
         // ── 测试包（app.test.*，ADR 0065）──
         /// 测试包过期弹窗标题。
         TestExpiredTitle,

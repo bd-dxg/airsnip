@@ -43,6 +43,11 @@ pub(in crate::i18n) fn app(k: crate::i18n::AppKey) -> &'static str {
         UpdateBalloonTitle => "AirSnip 有新版本",
         UpdateBalloonBody => "v{version} 已发布，点托盘图标打开设置更新",
 
+        StartupNoteTitle => "AirSnip 提示",
+        StartupNoteFallback => "程序所在目录不可写，设置已改存到 %APPDATA%\\airsnip。",
+        StartupNoteMigrated => "已把原来的设置复制到程序目录，可在设置里查看配置文件位置。",
+        StartupNoteAutostartStale => "开机自启仍指向旧路径，请到设置里重新开启自启。",
+
         TestExpiredTitle => "测试包已过期",
         TestExpiredBody => {
             "这是 AirSnip 的测试包 {tag}（打包于 {build}，已于 {expire} 到期）。\n\n点「确定」打开官网下载正式版：\n{url}"

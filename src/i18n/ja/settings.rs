@@ -31,6 +31,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         GeneralColorPicker => "画面の色取得と拡大鏡",
         GeneralOpenLogFolder => "長い撮影ログ（パスワードなし）",
         GeneralOpenLogFolderBtn => "ログフォルダーを開く",
+        GeneralConfigPath => "設定ファイル",
         LanguageFollowSystem => "システムに従う",
 
         GroupTools => "ツール",

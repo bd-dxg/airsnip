@@ -3,7 +3,8 @@
 //! 检查到新版本后在后台下载并校验 → 写暂存标记 → 用户退出时（或下次启动时兜底）
 //! 交给替换脚本，绝不截图中途杀进程。
 //!
-//! 暂存包、暂存标记与失败记录都放在 `%APPDATA%\airsnip\update\`（与配置同目录，
+//! 暂存包、暂存标记与失败记录都放在配置目录下的 `update\`（与配置同目录，
+//! ADR 0067：便携模式即 exe 同目录；不可写回退 `%APPDATA%\airsnip\update\`；
 //! 不用会被系统清理 / 跨用户共享的 `%TEMP%`）：
 //! - `airsnip-update-<版本>.exe`：已校验的安装包；
 //! - `pending-update.txt`：版本 + 已校验的 SHA-256；
@@ -37,7 +38,7 @@ fn update_dir_in(config_dir: &std::path::Path) -> PathBuf {
     config_dir.join("update")
 }
 
-/// 更新目录：`%APPDATA%\airsnip\update`（与 `Config::config_dir` 同源）。
+/// 更新目录：配置目录下的 `update`（与 `Config::config_dir` 同源，ADR 0067 后随配置目录走）。
 ///
 /// 单测（`cfg(test)`）走临时目录、每个进程一个，避免往真实用户目录写测试垃圾。
 pub fn update_dir() -> PathBuf {
@@ -119,7 +120,7 @@ pub fn clear_failed() {
     let _ = std::fs::remove_file(failed_path());
 }
 
-/// 暂存包路径（与 `install::download_into` 的命名一致，在 `%APPDATA%\airsnip\update` 下）。
+/// 暂存包路径（与 `install::download_into` 的命名一致，在配置目录的 `update` 下）。
 pub fn staged_exe_path(version: &str) -> Option<PathBuf> {
     let v = super::version::Version::parse(version)?;
     Some(update_dir().join(format!("airsnip-update-{}.{}.{}.exe", v.major, v.minor, v.patch)))
@@ -273,10 +274,11 @@ mod tests {
         assert!(!failed_for(&v));
     }
 
-    /// 更新目录生产路径在 `%APPDATA%\airsnip\update`，不是 `%TEMP%`（用户反馈：临时目录不靠谱）；
+    /// 更新目录生产路径在配置目录下的 `update`（ADR 0067：便携模式即 exe 同目录），
+    /// 不是 `%TEMP%`（用户反馈：临时目录不靠谱）；
     /// 单测里 `update_dir()` 走按进程隔离的临时目录，不碰真实用户目录。
     #[test]
-    fn update_dir_lives_under_appdata() {
+    fn update_dir_lives_under_config_dir() {
         let d = update_dir_in(&crate::settings::Config::config_dir());
         assert!(d.ends_with("update"), "应为配置目录下的 update：{}", d.display());
         assert!(d.starts_with(crate::settings::Config::config_dir()));

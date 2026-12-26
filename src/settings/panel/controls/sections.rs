@@ -107,6 +107,19 @@ pub(super) fn section_rows(
                 &mut y,
                 items,
             );
+            // 配置文件位置（ADR 0067）：只读一行，右侧显示当前实际路径（便携目录 / 回退的 AppData）；
+            // 路径较长，用宽行撑到内容区右缘（与保存页目录 / 预览同口径）
+            let path_label = K::GeneralConfigPath.text();
+            let spec = crate::render::text::FontSpec::new(16.0 * s);
+            let (lw, _) = crate::render::text::measure(path_label, &spec);
+            items.push(Item::Row(mk_row_wide(
+                RowId::ConfigPath,
+                RowKind::Readonly,
+                path_label,
+                lw,
+                y,
+                s,
+            )));
         }
         Section::Toolbar => toolbar_rows(y, s, items),
         Section::Hotkeys => hotkey_rows(y0, s, group, bar, items),
@@ -312,6 +325,7 @@ mod tests {
             K::GeneralKeyHints,
             K::GeneralColorPicker,
             K::GeneralOpenLogFolder,
+            K::GeneralConfigPath,
             K::SaveNotify,
             K::SaveAlsoCopy,
             K::SaveFormat,

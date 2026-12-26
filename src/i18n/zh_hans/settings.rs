@@ -31,6 +31,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         GeneralColorPicker => "屏幕吸色与放大镜",
         GeneralOpenLogFolder => "长截图日志（不含密码，可删）",
         GeneralOpenLogFolderBtn => "打开日志文件夹",
+        GeneralConfigPath => "配置文件位置",
         LanguageFollowSystem => "跟随系统",
 
         GroupTools => "工具",

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! 设置面板文案键（`settings.*`，130 条）。
+//! 设置面板文案键（`settings.*`，131 条）。
 
 keys!(
     SettingsKey,
@@ -33,6 +33,8 @@ keys!(
         GeneralOpenLogFolder,
         /// 通用页「打开日志文件夹」按钮文案（SYS-9）。
         GeneralOpenLogFolderBtn,
+        /// 通用页「配置文件位置」只读行（ADR 0067）：右侧显示当前实际路径。
+        GeneralConfigPath,
 
         // ── 语言（settings.language.*；语言自称不走表）──
         LanguageFollowSystem,

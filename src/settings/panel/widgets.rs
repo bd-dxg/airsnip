@@ -118,8 +118,8 @@ pub(super) fn draw_radio(pixmap: &mut Pixmap, panel: &Panel, row: &Row) {
 
 /// 只读行：右侧说明文本。
 pub(super) fn draw_readonly(pixmap: &mut Pixmap, panel: &Panel, row: &Row) {
-    // 保存位置 / 预览两行的值由 `savepage` 绘（右对齐 + 尾部截断；ADR 0041）
-    if matches!(row.id, RowId::QuickPreview | RowId::QuickDir) {
+    // 保存位置 / 预览 / 配置文件位置三行的值由 `savepage` 绘（右对齐 + 尾部截断；ADR 0041 / 0067）
+    if matches!(row.id, RowId::QuickPreview | RowId::QuickDir | RowId::ConfigPath) {
         super::savepage::draw(pixmap, panel, row);
         return;
     }

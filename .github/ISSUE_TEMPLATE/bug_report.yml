@@ -100,6 +100,6 @@ body:
         选填，但涉及崩溃、显示异常、热键失灵时基本是必看项。
         **最省事的方式**：设置 → 关于 →「我要反馈」，把剪贴板内容粘到最前面（含版本 / Windows 版本 / 显示器 / HDR / 显卡 / 关键开关）。
         1. 设置环境变量 `AIRSNIP_DEBUG=1` 后启动程序（`cmd` 里执行 `set AIRSNIP_DEBUG=1` 再运行 `airsnip.exe`），复现一次，把输出贴上来（崩溃类问题请顺便说一句是 Win10 还是 Win11）；
-        2. 配置文件在 `%APPDATA%\airsnip\config.toml`，涉及热键/偏好设置的问题请贴内容（里面没有账号类信息）；
+        2. 配置文件默认在 exe 同目录的 `config.toml`（目录不可写时回退 `%APPDATA%\airsnip\config.toml`），涉及热键/偏好设置的问题请贴内容（里面没有账号类信息）；
         3. 上面勾选项要求补充的细节，或任何你认为相关的内容。
       render: shell

@@ -92,7 +92,7 @@ Licensed under GPL-3.0, which permits verbatim redistribution (including for a f
 1. Download `airsnip-v*-win-x64.zip` from [Releases](https://github.com/bd-dxg/airsnip/releases) and unzip it anywhere.
 2. Run `airsnip.exe`. It **requires administrator rights** (otherwise it cannot capture elevated windows), so accept the UAC prompt on first launch.
 3. It lives in the tray (no main window): press `F1` to capture, `F3` to pin. Left-click the tray icon for settings, right-click for the menu.
-4. Config lives in `%APPDATA%\airsnip\config.toml`.
+4. Config lives next to the exe in `config.toml` (portable). If that folder isn't writable, it falls back to `%APPDATA%\airsnip\config.toml`; check Settings → General for the active path.
 
 **Auto-update:** three seconds after launch it silently checks for a new version (can be turned off in Settings → About). When one is found a tray balloon appears; Settings → About → Version downloads and replaces the exe, then restarts. Manifests and packages go through mirrors first with a direct GitHub fallback, and are ed25519-signed plus SHA-256 verified.
 

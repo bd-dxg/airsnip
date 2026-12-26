@@ -27,6 +27,11 @@ pub(super) use select_list::{draw_list, list_hover_at, on_list_click, on_list_wh
 #[cfg(test)]
 pub(super) use select_list::list_rect;
 
+/// 配置文件实际路径（ADR 0067：便携目录或回退的 `%APPDATA%\airsnip`）。
+pub(super) fn config_path_text() -> String {
+    crate::settings::Config::config_path().display().to_string()
+}
+
 /// 保存目录（展开 `%VAR%` 后的显示文本；目录段支持变量是给迁移来的旧配置用的）。
 pub(super) fn dir_text(panel: &Panel) -> String {
     quick::expand_env(&panel.config.quick_save.dir_or_default())
@@ -64,6 +69,8 @@ pub(super) fn draw(pixmap: &mut Pixmap, panel: &Panel, row: &Row) {
         // 保存位置：目录靠资源管理器选，这里只显示（尾部截断，保住末级目录名）
         RowId::QuickDir => draw_tail_value(pixmap, panel, row, &dir_text(panel)),
         RowId::QuickPreview => draw_tail_value(pixmap, panel, row, &preview(panel)),
+        // 配置文件位置（ADR 0067）：只读展示当前实际路径
+        RowId::ConfigPath => draw_tail_value(pixmap, panel, row, &config_path_text()),
         _ => {}
     }
 }

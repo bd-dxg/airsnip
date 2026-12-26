@@ -72,6 +72,7 @@ impl App {
             }
             // 图标就绪才有地方挂气泡，所以降权提示放在这个分支（静态标记保证每次运行只弹一次）
             self.note_not_elevated();
+            self.note_startup_notes();
             return;
         }
         if self.tray_retry >= TRAY_RETRY_MAX {
@@ -102,6 +103,39 @@ impl App {
             crate::i18n::AppKey::PermissionBalloonTitle.text(),
             crate::i18n::AppKey::PermissionBalloonBody.text(),
         );
+    }
+
+    /// 启动提示合并气泡（ADR 0067）：配置回退 / 旧配置迁移 / 自启仍指向旧路径，
+    /// 三条最多合并成一条，每次运行只弹一次。
+    fn note_startup_notes(&self) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static SHOWN: AtomicBool = AtomicBool::new(false);
+        if SHOWN.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        use crate::i18n::AppKey as A;
+        use crate::settings::location::Source;
+        let mut notes: Vec<&'static str> = Vec::new();
+        // 顺序：回退 > 迁移 > 自启旧路径
+        if crate::settings::location::source() == Source::Fallback {
+            notes.push(A::StartupNoteFallback.text());
+        }
+        if crate::settings::location::migrated() {
+            notes.push(A::StartupNoteMigrated.text());
+        }
+        if matches!(
+            super::autostart::query(),
+            super::autostart::AutostartState::PathMismatch { .. }
+        ) {
+            notes.push(A::StartupNoteAutostartStale.text());
+        }
+        if notes.is_empty() {
+            return;
+        }
+        let body = notes.join("\n");
+        // 正文走 `balloon` 的 `szInfo`（255 字符上限），三条全中的最长文案由
+        // `startup_notes_fit_balloon_info_capacity` 测试守门
+        self.balloon(A::StartupNoteTitle.text(), &body);
     }
 
     /// 托盘气泡提示（SYS-7）：静默检查发现新版本时用，不用模态框打断用户。
@@ -215,5 +249,28 @@ mod tests {
         assert_ne!(id, 0, "TaskbarCreated 应能注册成功");
         assert!(is_taskbar_created(id), "注册消息 ID 应被识别为 TaskbarCreated");
         assert!(!is_taskbar_created(WM_TRAY), "托盘回调消息不应误判");
+    }
+
+    /// 启动合并气泡三条全中时不能超过 `NOTIFYICONDATAW.szInfo` 的 256 个 u16（含 NUL），
+    /// 否则末尾提示会被静默截断。
+    #[test]
+    fn startup_notes_fit_balloon_info_capacity() {
+        use crate::i18n::{AppKey, Key, Lang};
+        for lang in Lang::ALL {
+            let body = [
+                AppKey::StartupNoteFallback,
+                AppKey::StartupNoteMigrated,
+                AppKey::StartupNoteAutostartStale,
+            ]
+            .iter()
+            .map(|k| crate::i18n::text(lang, Key::App(*k)))
+            .collect::<Vec<_>>()
+            .join("\n");
+            let units = body.encode_utf16().count();
+            assert!(
+                units < 256,
+                "{lang:?} 合并气泡正文 {units} 个 UTF-16 单元，超过 szInfo 容量：{body}"
+            );
+        }
     }
 }
