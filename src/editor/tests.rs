@@ -177,6 +177,7 @@ fn text_object_hit_and_bounds_with_measure_cache() {
             font_family: std::sync::Arc::from(DEFAULT_FONT_FAMILY),
             bold: false,
             italic: false,
+            stroke: false,
             wrap: None,
             size: (48.0, 33.0), // 渲染层测量后的缓存
         },
@@ -204,6 +205,7 @@ fn text_object_hit_and_bounds_with_measure_cache() {
         font_family: std::sync::Arc::from(DEFAULT_FONT_FAMILY),
         bold: true,
         italic: false,
+        stroke: false,
         wrap: None,
         size: (64.0, 44.0),
     };

@@ -60,6 +60,7 @@ fn labels_cover_first_row_only() {
         Action::FontPick,
         Action::ToggleBold,
         Action::ToggleItalic,
+        Action::ToggleStroke,
         Action::FontSmaller,
         Action::FontLarger,
         Action::FontSize,

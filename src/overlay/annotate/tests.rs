@@ -17,6 +17,7 @@ fn gradient_available_in_move_mode() {
         font_family: "x".into(),
         bold: false,
         italic: false,
+        stroke: false,
         wrap: None,
     });
     assert!(gradient_enabled_for(None, None), "移动态无选中时渐变色块应彩色可用");
@@ -45,6 +46,7 @@ fn line_enabled_needs_visible_stroke() {
         font_family: "x".into(),
         bold: false,
         italic: false,
+        stroke: false,
         wrap: None,
     });
     let arrow = obj(Kind::arrow(Point::new(0.0, 0.0), Point::new(10.0, 10.0)));
@@ -110,6 +112,7 @@ fn fill_enabled_for_tool_or_selection() {
         font_family: "x".into(),
         bold: false,
         italic: false,
+        stroke: false,
         wrap: None,
     });
 

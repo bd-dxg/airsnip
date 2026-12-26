@@ -80,28 +80,31 @@ pub(super) fn read_glyphs(dc: HDC, w: u32, h: u32) -> Option<Vec<u8>> {
     }
 }
 
-/// 从字形缓冲（32bpp BGRX，黑字白底）按覆盖度混合进目标像素。
+/// 按覆盖度图（0-255，`cw × ch`）把目标色混合进像素图，位置与变换映射同绘制约定。
+/// 字形本身与描边（ADR 0066 膨胀后的覆盖度）共用这一个入口，只是颜色不同。
 #[allow(clippy::too_many_arguments)]
-pub(super) fn blend_glyphs(
+pub(super) fn blend_coverage(
     pixmap: &mut Pixmap,
     tr: Transform,
     pos: Point,
     pad: u32,
     cw: u32,
     ch: u32,
-    px: &[u8],
+    cov: &[u8],
     color: [u8; 4],
 ) {
+    if cov.len() < (cw as usize) * (ch as usize) {
+        return;
+    }
     let (pw, ph) = (pixmap.width() as i32, pixmap.height() as i32);
-    let stride = cw as usize * 4;
     let ox = pos.x - pad as f32;
     let oy = pos.y - pad as f32;
     let data = pixmap.data_mut();
     for y in 0..ch {
         let sy = oy + y as f32;
         for x in 0..cw {
-            let cov = 255 - px[y as usize * stride + x as usize * 4];
-            if cov == 0 {
+            let c = cov[(y * cw + x) as usize];
+            if c == 0 {
                 continue;
             }
             let sx = ox + x as f32;
@@ -111,7 +114,7 @@ pub(super) fn blend_glyphs(
                 continue;
             }
             let off = (ty as usize * pw as usize + tx as usize) * 4;
-            blend_one(&mut data[off..off + 4], color, cov);
+            blend_one(&mut data[off..off + 4], color, c);
         }
     }
 }

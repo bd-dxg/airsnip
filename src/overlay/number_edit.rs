@@ -96,6 +96,7 @@ impl super::Overlay {
             font_family: std::sync::Arc::from(render::text::DEFAULT_FAMILY),
             bold: true,
             italic: false,
+            stroke: false,
             number: true,
             water: false,
             select_all: false,

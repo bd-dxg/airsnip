@@ -185,6 +185,8 @@ pub fn render(pixmap: &mut Pixmap, bar: &Toolbar, state: &State, p: &Palette) {
             }
             Action::ToggleBold => toggle_icon(pixmap, Icon::Bold, *r, state.bold, p, ui),
             Action::ToggleItalic => toggle_icon(pixmap, Icon::Italic, *r, state.italic, p, ui),
+            // ADR 0066：文字描边开关（高亮态同 B / I）
+            Action::ToggleStroke => toggle_icon(pixmap, Icon::TextStroke, *r, state.stroke, p, ui),
             Action::FontSmaller => draw_icon(pixmap, Icon::Minus, *r, p.icon),
             Action::FontLarger => draw_icon(pixmap, Icon::Plus, *r, p.icon),
             Action::FontSize => {

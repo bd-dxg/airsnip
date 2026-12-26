@@ -80,14 +80,16 @@ pub fn draw_object_with(pixmap: &mut Pixmap, obj: &Object, transform: Transform)
             font_family,
             bold,
             italic,
+            stroke,
             wrap,
-            ..
-        } => text::draw_wrapped(
+            size,
+        } => text::draw_wrapped_stroked(
             pixmap,
             *pos,
             text,
             &text::FontSpec::from_parts(font_family, *font_size, *bold, *italic),
             obj.style.color,
+            stroke.then(|| text::stroke_for(pixmap, *pos, *size, *font_size, obj.style.color, transform)),
             transform,
             *wrap,
         ),

@@ -39,6 +39,7 @@ impl super::Overlay {
             font_family: self.font_family.clone(),
             bold: self.bold,
             italic: self.italic,
+            stroke: self.stroke,
             number: false,
             water: false,
             select_all: false,
@@ -62,6 +63,7 @@ impl super::Overlay {
             font_family,
             bold,
             italic,
+            stroke,
             wrap,
             ..
         } = obj.kind
@@ -84,6 +86,7 @@ impl super::Overlay {
             font_family,
             bold,
             italic,
+            stroke,
             number: false,
             water: false,
             select_all: false,
@@ -139,6 +142,7 @@ impl super::Overlay {
             font_family: edit.font_family,
             bold: edit.bold,
             italic: edit.italic,
+            stroke: edit.stroke,
             wrap: edit.wrap,
             size,
         };

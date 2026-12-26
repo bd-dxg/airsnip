@@ -52,6 +52,8 @@ icon_table! {
     QuickSave => "toolbar/quick_save.svg",
     Bold => "toolbar/bold.svg",
     Italic => "toolbar/italic.svg",
+    // ADR 0066：文字描边（Material Symbols `format_shapes`：字母 A 外框包一围）
+    TextStroke => "toolbar/text_stroke.svg",
     Minus => "toolbar/minus.svg",
     Plus => "toolbar/plus.svg",
     // 状态图标：长截图状态条的取消；完成已统一为复制图标（与工具栏文件组一致）
