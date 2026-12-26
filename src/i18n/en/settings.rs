@@ -97,7 +97,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
 
         SaveNotify => "Show a toast after quick save",
         SaveAlsoCopy => "Also copy to clipboard",
-        SaveDir => "Save location (click to change)",
+        SaveDir => "Quick save location (click to change)",
         SaveName => "File name",
         SaveFormat => "Format",
         SaveOnExist => "If the file exists",
@@ -126,7 +126,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         WaterColorPink => "Pink",
         WaterColorBrown => "Brown",
         SaveDirMissing => {
-            "Folder does not exist yet: {dir}\nSave an image first, or click \u{201c}Save location\u{201d} to pick an existing folder."
+            "Folder does not exist yet: {dir}\nSave an image first, or click \u{201c}Quick save location\u{201d} to pick an existing folder."
         }
         SaveTemplateEmpty => "Save path template is empty: fill it in on the Save page.",
         SaveTemplateNoName => "Save path template has no file name: add one (variables allowed).",

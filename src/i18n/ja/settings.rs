@@ -96,7 +96,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
 
         SaveNotify => "クイック保存後に通知を表示",
         SaveAlsoCopy => "クリップボードにもコピー",
-        SaveDir => "保存先（クリックで変更）",
+        SaveDir => "クイック保存先（クリックで変更）",
         SaveName => "ファイル名",
         SaveFormat => "形式",
         SaveOnExist => "同名ファイルがある場合",
@@ -125,7 +125,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         WaterColorPink => "ピンク",
         WaterColorBrown => "茶色",
         SaveDirMissing => {
-            "フォルダーがまだありません：{dir}\n先に 1 枚保存するか、「保存先」から既存のフォルダーを選んでください。"
+            "フォルダーがまだありません：{dir}\n先に 1 枚保存するか、「クイック保存先」から既存のフォルダーを選んでください。"
         }
         SaveTemplateEmpty => "保存先テンプレートが空です：設定の「保存」ページで入力してください。",
         SaveTemplateNoName => "保存先テンプレートがフォルダーだけです：ファイル名（変数可）を追加してください。",

@@ -94,7 +94,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
 
         SaveNotify => "快速保存后显示通知",
         SaveAlsoCopy => "同时复制到剪贴板",
-        SaveDir => "保存位置（点击更换）",
+        SaveDir => "快速保存位置（点击更换）",
         SaveName => "文件名",
         SaveFormat => "格式",
         SaveOnExist => "如果文件存在",
@@ -122,7 +122,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         WaterColorPurple => "紫色",
         WaterColorPink => "玫红",
         WaterColorBrown => "棕色",
-        SaveDirMissing => "目录还不存在：{dir}\n先存一张图，或点「保存位置」换个已存在的目录。",
+        SaveDirMissing => "目录还不存在：{dir}\n先存一张图，或点「快速保存位置」换个已存在的目录。",
         SaveTemplateEmpty => "保存路径模板为空：请在设置「保存」页填写路径。",
         SaveTemplateNoName => "保存路径模板只写到目录，缺少文件名：请补上文件名（可含变量）。",
         SaveNameInvalidChars => "文件名「{name}」含 Windows 不允许的字符（< > : \" | ? *）。",
