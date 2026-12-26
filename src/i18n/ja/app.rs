@@ -51,6 +51,15 @@ pub(in crate::i18n) fn app(k: crate::i18n::AppKey) -> &'static str {
         UpdateBalloonTitle => "AirSnip の新しいバージョンがあります",
         UpdateBalloonBody => "v{version} が公開されました。トレイアイコンから設定を開いて更新してください。",
 
+        StartupNoteTitle => "AirSnip からのお知らせ",
+        StartupNoteFallback => "プログラムのフォルダーに書き込めないため、設定は %APPDATA%\\airsnip に保存されます。",
+        StartupNoteMigrated => {
+            "以前の設定をプログラムのフォルダーにコピーしました。設定でファイルの場所を確認できます。"
+        }
+        StartupNoteAutostartStale => {
+            "スタートアップが古いパスを指しています。設定で一度オフにしてから再度オンにしてください。"
+        }
+
         TestExpiredTitle => "テストビルドの有効期限切れ",
         TestExpiredBody => {
             "これは AirSnip のテストビルド {tag}（{build} にパッケージ、{expire} に期限切れ）です。\n\n「OK」を押すと公式ダウンロードページを開きます：\n{url}"

@@ -32,6 +32,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         GeneralColorPicker => "Color picker & magnifier",
         GeneralOpenLogFolder => "Long shot log (no passwords)",
         GeneralOpenLogFolderBtn => "Open log folder",
+        GeneralConfigPath => "Config file",
         LanguageFollowSystem => "Follow system",
 
         GroupTools => "Tools",

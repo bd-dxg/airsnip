@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! 配置读取、迁移与落盘（SYS-5）：`%APPDATA%\airsnip\config.toml`，
+//! 配置读取、迁移与落盘（SYS-5 / ADR 0067）：程序所在目录的 `config.toml`
+//! （不可写时回退 `%APPDATA%\airsnip\config.toml`，判定见 `super::location`），
 //! 字段缺省、引擎损坏与旧格式迁移都在这里；字段定义在 `super::Config`。
 
 use std::path::PathBuf;
@@ -7,10 +8,9 @@ use std::path::PathBuf;
 use super::Config;
 
 impl Config {
-    /// 配置目录：`%APPDATA%\airsnip`。
+    /// 配置目录（ADR 0067）：优先 exe 同目录，不可写时回退 `%APPDATA%\airsnip`。
     pub fn config_dir() -> PathBuf {
-        let appdata = std::env::var("APPDATA").unwrap_or_else(|_| ".".to_string());
-        PathBuf::from(appdata).join("airsnip")
+        super::location::dir()
     }
 
     /// 配置文件路径。
@@ -20,6 +20,11 @@ impl Config {
 
     /// 加载配置：文件缺失或解析失败时回退默认值（SYS-5）。
     pub fn load() -> Self {
+        // 便携模式首次启动：把旧 `%APPDATA%` 配置原样复制过来（保留旧文件，ADR 0067）
+        if super::location::source() == super::location::Source::Portable {
+            let old = super::location::appdata_dir().join("config.toml");
+            super::location::migrate_legacy(&Self::config_path(), &old);
+        }
         let text = std::fs::read_to_string(Self::config_path()).unwrap_or_default();
         let mut cfg = Self::parse_with_migrations(&text);
         // 迁移：旧版共享 modifiers（同时作用于两键）→ 拆分到各键

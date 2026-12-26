@@ -194,6 +194,42 @@ fn general_page_paints_log_folder_row() {
     }
 }
 
+/// 通用页「配置文件位置」行（ADR 0067）渲染过一遍：左侧标签与右侧路径值都得有墨。
+/// 与日志行同一道守门：漏画 `RowKind` 分支会整行空白。
+#[test]
+fn general_page_paints_config_path_row() {
+    use crate::overlay::geometry::SelRect;
+    use crate::settings::panel::controls::RowId;
+    for theme in [crate::theme::Theme::Light, crate::theme::Theme::Dark] {
+        let panel = panel_for_test(Section::General, theme, KeyGroup::Capture);
+        let (pm, layout) = paint(&panel);
+        let bg = panel.palette.bg;
+        let row = layout
+            .items
+            .iter()
+            .find_map(|it| match it {
+                Item::Row(r) if r.id == RowId::ConfigPath => Some(r),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{theme:?} 通用页应有「配置文件位置」行"));
+        let label_rect = SelRect {
+            x: row.rect.x + row.label_pad,
+            y: row.rect.y,
+            w: row.control.x - (row.rect.x + row.label_pad),
+            h: row.rect.h,
+        };
+        assert!(
+            ink_of(&pm, label_rect, bg) > 10,
+            "{theme:?} 配置路径行标签没画出来：{label_rect:?}"
+        );
+        assert!(
+            ink_of(&pm, row.control, bg) > 10,
+            "{theme:?} 配置路径值没画出来：{:?}",
+            row.control
+        );
+    }
+}
+
 /// 关于页的「官网」行（唯一官方下载渠道）渲染过一遍：左侧标签与右侧域名链接都得有墨。
 /// 回归背景：关于页是第二高的页（520 里用了 516），新加一行若算错高度会让它落到
 /// 固定窗口底缘外——几何测试看得见、真界面被裁掉。

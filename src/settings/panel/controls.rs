@@ -173,6 +173,8 @@ pub enum RowId {
     /// 打开日志文件夹（SYS-9 / ADR 0046）：长截图日志常开，用户只需把文件取出来；
     /// 按钮行为复用 `output::quick::open_folder`。
     OpenLogFolder,
+    /// 配置文件位置（ADR 0067）：只读一行，展示当前实际路径（exe 同目录或回退的 %APPDATA%）。
+    ConfigPath,
     /// 主题：跟随系统。
     ThemeFollow,
     /// 主题：浅色。
@@ -529,6 +531,7 @@ mod tests {
                     RowId::KeyHints,
                     RowId::ColorPicker,
                     RowId::OpenLogFolder,
+                    RowId::ConfigPath,
                 ],
                 Section::Hotkeys => {
                     // 子页签当前组（默认「截图」）的键帽 + 底部两行
@@ -661,7 +664,10 @@ mod tests {
                 let (lw, _) = crate::render::text::measure(r.label, &spec);
                 let w = r.control.x - (r.rect.x + r.label_pad);
                 assert!(lw <= w as f32, "@{scale}x「{}」宽 {lw}px，超过标签区 {w}px", r.label);
-                avail = w;
+                // 配置文件路径是撑到内容区右缘的宽行（ADR 0067），不能当作标准行的标签区宽度
+                if r.id != RowId::ConfigPath {
+                    avail = w;
+                }
             }
             // 开关行文案随状态变（ADR 0036）：动态写法同样要放得下
             for text in ["贴图位置·屏幕中间", "双击选区空白·贴到屏幕"] {
