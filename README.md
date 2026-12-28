@@ -51,7 +51,7 @@
 <td>感谢一位 <b>匿名</b> 朋友，11 月 29 日微信赞赏 <b>¥18</b>。</td>
 </tr>
 <tr>
-<td align="center"><img src="https://img.shields.io/badge/nono-%C2%A518-57606a?style=for-the-badge" alt="nono ¥18"></td>
+<td align="center"><img src="https://img.shields.io/badge/nono-%C2%A58-57606a?style=for-the-badge" alt="nono ¥8"></td>
 <td>感谢一位 <b>nono</b> 朋友，12 月 22 日微信赞赏 <b>¥8</b>。</td>
 </tr>
 </table>
