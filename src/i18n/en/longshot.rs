@@ -6,9 +6,10 @@ pub(in crate::i18n) fn longshot(k: crate::i18n::LongshotKey) -> &'static str {
     match k {
         // 最窄状态条（500px）只有 330px 放文字，这里刻意用短句而不是
         // 「Scroll the page · Press Enter to finish · Ctrl+S to save as…」（ADR 0047）。
-        BarIdle => "Scroll \u{b7} Enter to finish \u{b7} Ctrl+S to save",
+        BarIdle => "Scroll \u{b7} Enter to finish \u{b7} Ctrl+S / Alt+S to save",
         BarTipUndo => "Undo",
         BarTipSaveAs => "Save as",
+        BarTipQuickSave => "Quick save (uses save settings)",
         BarTipDone => "Done (copy & save)",
         BarTipCancel => "Cancel",
 

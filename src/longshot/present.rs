@@ -9,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GWLP_USERDATA, GetWindowLongPtrW, GetWindowRect, ULW_ALPHA, UpdateLayeredWindow,
 };
 
-use super::window::Win;
+use super::state::Win;
 
 /// 绘制状态条并提交到分层窗口。
 pub(super) fn redraw(hwnd: HWND) {

@@ -7,9 +7,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, Tr
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::bar::Button;
+use super::hotkeys::{HK_ENTER, HK_ESC, HK_PIN, HK_QUICK_SAVE, HK_SAVE, HK_UNDO};
 use super::present::{ctrl_down, redraw, win_from};
+use super::state::Win;
 use super::tip::{DELAY_MS as TIP_DELAY_MS, TIMER_ID as TIP_TIMER};
-use super::window::{HK_ENTER, HK_ESC, HK_PIN, HK_SAVE, HK_UNDO, TIMER_ID, Win};
+use super::window::TIMER_ID;
 
 /// 鼠标移出窗口（`WM_MOUSELEAVE`，0x02A3）：windows crate 只在 `Win32::UI::Controls`
 /// 导出它，这里按 WinUser.h 的定义写死，不为一条消息多开一个 feature。
@@ -90,8 +92,17 @@ fn save_as(win: &mut Win, hwnd: HWND) {
     }
 }
 
-/// 窗口过程：定时抓帧拼接，按钮/键位驱动完成、另存为、撤销与取消。
-/// 窗口过程：定时抓帧拼接，按钮/键位驱动完成、另存为、撤销与取消。
+/// 快存（ADR 0070）：补抓最后一帧后结束，结果由调用方按快速保存模板落盘。
+/// 与普通截图覆盖层的 `Alt+S` 同一语义（不弹对话框），区别只在「路径从哪来」。
+/// **写盘失败时窗口已关**（落盘在后台线程、无法回传）：只能重截图，
+/// 取舍理由见 ADR 0070「快存失败只能重截图」。
+fn quick_save(win: &mut Win) {
+    // 先置标记再 finish：finish 会补抓最后一帧（最后一屏没被定时拍捕获时也不丢）
+    win.quick_save = true;
+    finish(win);
+}
+
+/// 窗口过程：定时抓帧拼接，按钮/键位驱动完成、另存为、快存、撤销与取消。
 pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_DESTROY => {
@@ -140,6 +151,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARA
                     Some(Button::Undo) => win.session.undo(),
                     // 另存为对话框是模态的，期间 WM_TIMER 仍会进来：靠 `done` 避免提前关窗
                     Some(Button::SaveAs) => save_as(win, hwnd),
+                    Some(Button::QuickSave) => quick_save(win),
                     Some(Button::Pin) => pin(win),
                     Some(Button::Done) => finish(win),
                     Some(Button::Cancel) => {
@@ -227,6 +239,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARA
                     }
                     HK_UNDO => win.session.undo(),
                     HK_SAVE => save_as(win, hwnd),
+                    HK_QUICK_SAVE => quick_save(win),
                     HK_PIN => pin(win),
                     _ => {}
                 }

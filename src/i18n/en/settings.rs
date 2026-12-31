@@ -98,7 +98,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
 
         SaveNotify => "Show a toast after quick save",
         SaveAlsoCopy => "Also copy to clipboard",
-        SaveDir => "Quick save location (click to change)",
+        SaveDir => "Save location (screenshots & long shots, click to change)",
         SaveName => "File name",
         SaveFormat => "Format",
         SaveOnExist => "If the file exists",

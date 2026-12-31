@@ -14,6 +14,8 @@ keys!(
         BarTipUndo,
         /// 「另存为」按钮气泡。
         BarTipSaveAs,
+        /// 「快存」按钮气泡（ADR 0070）：按设置里的快速保存模板落盘，不弹对话框。
+        BarTipQuickSave,
         /// 「完成」按钮气泡（复制 + 落盘 + 结束，别被读成只复制）。
         BarTipDone,
         /// 「取消」按钮气泡。

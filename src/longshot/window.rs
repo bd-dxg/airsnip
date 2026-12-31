@@ -1,146 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! 长截图执行窗口（LNG-1/3/6）：置顶**分层**状态条，风格与截图工具栏一致
-//! （tiny-skia 绘制，见 `bar`）。键位：Enter 完成、Ctrl+S 另存为、Esc 取消、Ctrl+Z 撤销；
-//! 也可用鼠标点条上的按钮。定时器每 ~90ms 驱动 `Session::tick` 抓帧拼接。
+//! （tiny-skia 绘制，见 `bar`）。键位：Enter 完成、Ctrl+S 另存为、Alt+S 快存、
+//! Esc 取消、Ctrl+Z 撤销；也可用鼠标点条上的按钮。定时器每 ~90ms 驱动 `Session::tick`
+//! 抓帧拼接。
 //!
 //! 用户自行在目标页面上滚动鼠标滚轮（不做自动滚动）；执行窗口用 `WS_EX_NOACTIVATE`
-//! 不抢焦点，键盘走注册到本窗口的全局热键。
+//! 不抢焦点，键盘走注册到本窗口的全局热键（见 `hotkeys`）。运行时状态 `Win` 在 `state`。
 
-use windows::Win32::Foundation::HWND;
-use windows::Win32::Graphics::Gdi::{DeleteDC, DeleteObject, HBITMAP, HDC};
 use windows::Win32::UI::Input::Ime::{HIMC, ImmAssociateContext};
-use windows::Win32::UI::Input::KeyboardAndMouse::{HOT_KEY_MODIFIERS, MOD_CONTROL, RegisterHotKey, UnregisterHotKey};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
-use super::bar::{self, Bar, Button};
+use super::bar;
 use super::border;
 use super::present::redraw;
 use super::preview::Preview;
 use super::session::Session;
+use super::state::Win;
 use super::tip::Tip;
 use crate::overlay::geometry::SelRect;
 use crate::overlay::ui::Ui;
 use crate::theme::Palette;
 
-/// 定时器 ID。
+/// 定时器 ID（抓帧拍；气泡延迟用 2，见 `tip::TIMER_ID`）。
 pub(super) const TIMER_ID: usize = 1;
 
-/// 全局热键 ID（执行窗口无焦点，键盘走全局热键；Enter/Esc/Ctrl+Z）。
-pub(super) const HK_ENTER: i32 = 301;
-pub(super) const HK_ESC: i32 = 302;
-pub(super) const HK_UNDO: i32 = 303;
-pub(super) const HK_SAVE: i32 = 304;
-/// 贴图（键位跟配置的 `pin_key`，默认 F3）。
-pub(super) const HK_PIN: i32 = 305;
 /// 每拍间隔（毫秒）。
 const TICK_MS: u32 = 90;
-
-/// 注册/注销执行窗口的全局热键。
-/// `pin_key` 可能是鼠标键（ADR 0019）：`RegisterHotKey` 不支持鼠标键，失败就只是没热键，
-/// 按钮照常能用。
-fn register_hotkeys(hwnd: HWND, pin_key: u32) {
-    unsafe {
-        let _ = RegisterHotKey(Some(hwnd), HK_ENTER, HOT_KEY_MODIFIERS(0), 0x0D);
-        let _ = RegisterHotKey(Some(hwnd), HK_ESC, HOT_KEY_MODIFIERS(0), 0x1B);
-        let _ = RegisterHotKey(Some(hwnd), HK_UNDO, MOD_CONTROL, 0x5A);
-        let _ = RegisterHotKey(Some(hwnd), HK_SAVE, MOD_CONTROL, 0x53);
-        let _ = RegisterHotKey(Some(hwnd), HK_PIN, HOT_KEY_MODIFIERS(0), pin_key);
-    }
-}
-
-fn unregister_hotkeys(hwnd: HWND) {
-    unsafe {
-        let _ = UnregisterHotKey(Some(hwnd), HK_ENTER);
-        let _ = UnregisterHotKey(Some(hwnd), HK_ESC);
-        let _ = UnregisterHotKey(Some(hwnd), HK_UNDO);
-        let _ = UnregisterHotKey(Some(hwnd), HK_SAVE);
-        let _ = UnregisterHotKey(Some(hwnd), HK_PIN);
-    }
-}
-
-/// 执行窗口运行时状态。
-/// 字段为 `pub(super)`：绘制/上屏在 `present` 模块中实现（控制单文件规模）。
-pub(super) struct Win {
-    pub(super) session: Box<Session>,
-    /// 视口边框窗口（M4，让用户看清截取范围）。
-    pub(super) border_hwnd: Option<HWND>,
-    /// 拼接结果预览窗（LNG-3，屏幕左右剩余空间放不下时为 None）。
-    pub(super) preview: Option<Preview>,
-    /// 状态条几何。
-    pub(super) bar: Bar,
-    /// 悬停中的按钮（EDT-10 对齐）：底色由 `bar::render` 画，气泡由 `tip` 窗弹。
-    pub(super) hover: Option<Button>,
-    /// 悬浮提示窗（与覆盖层工具栏同一套气泡）。拿不到就只是没有气泡。
-    pub(super) tip: Option<Tip>,
-    /// 主题调色板（与工具栏一致）。
-    pub(super) palette: &'static Palette,
-    /// 上屏用内存 DC 与其 DIB。
-    pub(super) mem_dc: HDC,
-    pub(super) dib_bmp: HBITMAP,
-    pub(super) dib_bits: *mut u8,
-    /// 状态条像素尺寸。
-    pub(super) w: i32,
-    pub(super) h: i32,
-    /// 是否有待上屏的变更。
-    pub(super) dirty: bool,
-    /// 会话已结束，可以关窗。
-    /// 与 `session.finished` 分开：「另存为」对话框打开期间拼接已停，但窗口要留着做 owner。
-    pub(super) done: bool,
-    /// 用户通过「另存为」选定的路径（None = 未另存，完成后走自动保存）。
-    pub(super) save_as: Option<std::path::PathBuf>,
-    /// 保存偏好快照（文件名模板 / 上次格式 / 上次目录）。
-    pub(super) save: crate::settings::SavePrefs,
-    /// 配置里的贴图键（状态条「贴图」按钮的全局热键与气泡键名）。
-    pub(super) pin_key: u32,
-    /// 用户点了「贴图」/按了贴图键：结果为贴图，不复制不落盘。
-    pub(super) pin: bool,
-}
-
-impl Drop for Win {
-    fn drop(&mut self) {
-        unsafe {
-            if !self.dib_bmp.0.is_null() {
-                let _ = DeleteObject(self.dib_bmp.into());
-            }
-            if !self.mem_dc.0.is_null() {
-                let _ = DeleteDC(self.mem_dc);
-            }
-        }
-    }
-}
-
-impl Win {
-    /// 悬停延迟到时弹气泡（一次性定时器调用方已 Kill）：锚点是按钮方框，
-    /// 垂直参照整条状态条（与覆盖层工具栏一致，见 `tip::bubble_rect`）。
-    pub(super) fn show_tip(&mut self) {
-        let Some(button) = self.hover else {
-            return;
-        };
-        let Some(anchor) = self.bar.button_box(button) else {
-            return;
-        };
-        if let Some(tip) = self.tip.as_mut() {
-            tip.show(button, anchor, &self.bar, self.palette, self.pin_key);
-        }
-    }
-
-    /// 收起气泡（悬停变化 / 鼠标移出 / 按下鼠标）。
-    pub(super) fn hide_tip(&mut self) {
-        if let Some(tip) = self.tip.as_mut() {
-            tip.hide();
-        }
-    }
-}
 
 /// 执行窗口结果：拼接图 + 用户另存为选定的路径。
 pub struct Outcome {
     /// 拼接结果。
     pub pixmap: tiny_skia::Pixmap,
-    /// 用户通过「另存为」选定的路径；`None` 时由调用方自动保存到默认目录。
+    /// 用户通过「另存为」选定的路径；`None` 时由调用方按快速保存模板落盘。
     pub save_as: Option<std::path::PathBuf>,
     /// 用户要的是贴图（「贴图」按钮 / 贴图键）：只贴图，不复制不落盘。
     pub pin: bool,
+    /// 用户按了「快存」（ADR 0070）：按快速保存模板落盘，不走另存为。
+    pub quick_save: bool,
 }
 
 /// 启动长截图执行并阻塞到完成/取消。完成后返回拼接结果；取消返回 None。
@@ -182,8 +79,9 @@ pub fn run(
         };
         let _ = RegisterClassW(&wc);
 
+        let screen_w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
         let screen_h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-        let bar = bar::layout(x, w, y, h, screen_h, ui);
+        let bar = bar::layout(x, w, y, h, screen_w, screen_h, ui);
         // 预览窗：在视口左右剩余空间显示拼接缩略图（放不下则不显示，长截图照常）。
         // 先于状态条创建，让状态条在 Z 序上位于预览之上。
         let preview = Preview::spawn(
@@ -243,6 +141,7 @@ pub fn run(
             dirty: true,
             done: false,
             save_as: None,
+            quick_save: false,
             save,
             pin_key,
             pin: false,
@@ -250,7 +149,7 @@ pub fn run(
         let raw = Box::into_raw(win);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw as isize);
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), bx, by, bw, bh, SWP_SHOWWINDOW);
-        register_hotkeys(hwnd, pin_key);
+        super::hotkeys::register(hwnd, pin_key);
         let _ = SetTimer(Some(hwnd), TIMER_ID, TICK_MS, None);
         // 首帧立即上屏。
         redraw(hwnd);
@@ -274,11 +173,12 @@ pub fn run(
                 pixmap,
                 save_as: (*raw).save_as.take(),
                 pin: (*raw).pin,
+                quick_save: (*raw).quick_save,
             })
         } else {
             None
         };
-        unregister_hotkeys(hwnd);
+        super::hotkeys::unregister(hwnd);
         if let Some(bh) = (*raw).border_hwnd {
             border::destroy(bh);
         }

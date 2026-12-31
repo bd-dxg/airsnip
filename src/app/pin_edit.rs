@@ -130,6 +130,8 @@ impl App {
                 name_template: Some(self.config.quick_save.name_or_default()),
                 last_ext: self.config.last_save_ext.clone(),
                 last_dir: self.config.last_save_dir.clone(),
+                // 贴图编辑模式走不到长截图，但结构体字段必须完整（ADR 0070）
+                quick: self.config.quick_save.clone(),
             },
             ui_scale: self.config.ui_scale,
             pin_edit: Some(crate::overlay::PinEdit {
