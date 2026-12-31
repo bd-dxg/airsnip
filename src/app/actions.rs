@@ -75,6 +75,8 @@ impl App {
                 name_template: Some(self.config.quick_save.name_or_default()),
                 last_ext: self.config.last_save_ext.clone(),
                 last_dir: self.config.last_save_dir.clone(),
+                // 长截图「快存」与完成落盘也按这份设置（ADR 0070）
+                quick: self.config.quick_save.clone(),
             },
             // 覆盖层界面缩放（CAP-5）：随配置快照传入覆盖层线程
             ui_scale: self.config.ui_scale,

@@ -95,7 +95,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
 
         SaveNotify => "快速保存后显示通知",
         SaveAlsoCopy => "同时复制到剪贴板",
-        SaveDir => "快速保存位置（点击更换）",
+        SaveDir => "保存位置（截图与长截图，点击更换）",
         SaveName => "文件名",
         SaveFormat => "格式",
         SaveOnExist => "如果文件存在",

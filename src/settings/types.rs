@@ -223,4 +223,7 @@ pub struct SavePrefs {
     pub last_ext: Option<String>,
     /// 上次保存的目录（下次对话框初始位置；目录已不存在时回退默认目录）。
     pub last_dir: Option<String>,
+    /// 快速保存配置快照（ADR 0041 / 0070）：长截图状态条的「快存」与完成时的落盘都按它走，
+    /// 与覆盖层 `Alt+S` 共用同一份设置。
+    pub quick: crate::settings::QuickSaveConfig,
 }

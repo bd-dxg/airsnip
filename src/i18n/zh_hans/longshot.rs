@@ -4,9 +4,10 @@
 pub(in crate::i18n) fn longshot(k: crate::i18n::LongshotKey) -> &'static str {
     use crate::i18n::LongshotKey::*;
     match k {
-        BarIdle => "滚轮滚动 · Enter 完成 · Ctrl+S 另存为",
+        BarIdle => "滚轮滚动 · Enter 完成 · Ctrl+S / Alt+S 保存",
         BarTipUndo => "撤销",
         BarTipSaveAs => "另存为",
+        BarTipQuickSave => "快存（按保存设置直接存）",
         BarTipDone => "完成（复制并保存）",
         BarTipCancel => "取消",
 

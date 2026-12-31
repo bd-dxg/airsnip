@@ -97,7 +97,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
 
         SaveNotify => "クイック保存後に通知を表示",
         SaveAlsoCopy => "クリップボードにもコピー",
-        SaveDir => "クイック保存先（クリックで変更）",
+        SaveDir => "保存先（スクショ・長いスクショ、クリックで変更）",
         SaveName => "ファイル名",
         SaveFormat => "形式",
         SaveOnExist => "同名ファイルがある場合",

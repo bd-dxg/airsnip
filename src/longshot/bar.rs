@@ -16,12 +16,14 @@ use crate::render::icon::{self, Icon};
 use crate::render::text as dwrite;
 use crate::theme::Palette;
 
+use super::hotkeys::QUICK_SAVE_COMBO;
 use super::session::Hint;
 
 /// 状态条高度基准值（物理像素）。
 const BAR_H_BASE: f32 = 40.0;
-/// 状态条最小宽度基准值（五个按钮 + 一行完整提示文字）。
-const BAR_MIN_W_BASE: f32 = 500.0;
+/// 状态条最小宽度基准值（六个按钮 + 一行完整提示文字）。
+/// ADR 0070 多了「快存」按钮（-32px），同时把这一档抬到 560 才容得下最长的提示译文。
+const BAR_MIN_W_BASE: f32 = 560.0;
 /// 状态条最大宽度基准值。
 const BAR_MAX_W_BASE: f32 = 760.0;
 /// 按钮边长基准值。
@@ -42,6 +44,8 @@ pub enum Button {
     Undo,
     /// 另存为（弹出系统对话框，自选路径与格式）。
     SaveAs,
+    /// 快存（ADR 0070）：按设置里的快速保存模板直接落盘，不弹对话框。
+    QuickSave,
     /// 贴图（把已拼接的结果贴到屏幕上，不落盘；与覆盖层贴选区同一语义）。
     Pin,
     /// 完成。
@@ -52,15 +56,25 @@ pub enum Button {
 
 impl Button {
     /// 全部按钮（气泡缓冲区按最长文案预留尺寸用）。
-    pub(super) const ALL: [Button; 5] = [Button::Undo, Button::SaveAs, Button::Pin, Button::Done, Button::Cancel];
+    pub(super) const ALL: [Button; 6] = [
+        Button::Undo,
+        Button::SaveAs,
+        Button::QuickSave,
+        Button::Pin,
+        Button::Done,
+        Button::Cancel,
+    ];
 
     /// 悬浮提示文案「名称 · 快捷键」，与普通截图工具栏的气泡同格式（EDT-10）。
-    /// Enter/Esc/Ctrl+Z/Ctrl+S 是执行窗口注册的**硬编码**全局热键（见 `window::register_hotkeys`），
-    /// 改键时两处要一起改，否则气泡会谎报；贴图键跟配置的 `pin_key`（默认 F3）。
+    /// Enter/Esc/Ctrl+Z/Ctrl+S/Alt+S 是执行窗口注册的**硬编码**全局热键
+    /// （见 `window::register_hotkeys`），改键时两处要一起改，否则气泡会谎报；
+    /// 贴图键跟配置的 `pin_key`（默认 F3）。
     pub(super) fn tip_text(self, pin_key: u32) -> String {
         let (label, key) = match self {
             Button::Undo => (L::BarTipUndo.text(), "Ctrl+Z".to_string()),
             Button::SaveAs => (L::BarTipSaveAs.text(), "Ctrl+S".to_string()),
+            // ADR 0070：按设置里的快速保存模板直接落盘
+            Button::QuickSave => (L::BarTipQuickSave.text(), QUICK_SAVE_COMBO.to_string()),
             // 文案复用覆盖层贴图按钮的提示（“贴图”），不另写一份译文
             Button::Pin => (
                 crate::i18n::OverlayKey::TipPin.text(),
@@ -132,12 +146,22 @@ pub struct State {
 }
 
 /// 计算状态条几何（条放视口下方，空间不足则上方）。
-pub fn layout(vp_x: i32, vp_w: u32, vp_y: i32, vp_h: u32, screen_h: i32, ui: Ui) -> Bar {
+/// `screen_w` / `screen_h` 是虚拟屏尺寸：状态条宽度按屏宽夹住，
+/// 否则高 DPI 小屏（如 1024×768@200%）下 560 基准像素的最小宽会直接超出屏幕（ADR 0070）。
+pub fn layout(vp_x: i32, vp_w: u32, vp_y: i32, vp_h: u32, screen_w: i32, screen_h: i32, ui: Ui) -> Bar {
     let bar_h = ui.px(BAR_H_BASE);
     let btn = ui.px(BTN_BASE);
     let (pad, gap, margin) = (ui.px(PAD_BASE), ui.px(4.0), ui.px(6.0));
-    let bar_w = (vp_w as i32).clamp(ui.px(BAR_MIN_W_BASE), ui.px(BAR_MAX_W_BASE));
-    let x = vp_x + ((vp_w as i32) - bar_w) / 2;
+    // 上限先按配置的最大宽，再与屏宽留两侧边距；下限也受屏宽约束（宁可窄到装不下文字，
+    // 也不能把按钮排到屏幕外面去——按钮是唯一能点的东西）
+    let fit_w = (screen_w - margin * 2).max(btn + pad * 2);
+    // 注意：`clamp` 在 min > max 时会 panic，必须先取两者的较小值作上限
+    let max_w = ui.px(BAR_MAX_W_BASE).min(fit_w);
+    let min_w = ui.px(BAR_MIN_W_BASE).min(max_w);
+    let bar_w = (vp_w as i32).clamp(min_w, max_w);
+    // 先按视口居中，再夹回屏幕（视口可能越过屏边界，如多屏拼接或非零屏原点）：
+    // 宽度已夹在屏内，故 `screen_w - bar_w` 一定 >= 0，clamp 不会 panic。
+    let x = (vp_x + ((vp_w as i32) - bar_w) / 2).clamp(0, (screen_w - bar_w).max(0));
     let below = vp_y + vp_h as i32 + margin;
     let y = if below + bar_h <= screen_h {
         below
@@ -206,6 +230,8 @@ pub fn render(pixmap: &mut Pixmap, bar: &Bar, state: &State, p: &Palette) {
         let (glyph, color) = match button {
             Button::Undo => (Icon::Undo, if state.can_undo { p.icon } else { p.icon_dim }),
             Button::SaveAs => (Icon::Save, p.icon),
+            // 与覆盖层工具栏「快存」同一个图标（ADR 0041）：托盘 + 落下的箭头
+            Button::QuickSave => (Icon::QuickSave, p.icon),
             Button::Pin => (Icon::Pin, p.icon),
             // 与普通截图工具栏的文件组统一：「完成」= 复制到剪贴板 + 保存，用复制图标
             // （✓ 只能表达“结束”，看不出结果去了剪贴板）
@@ -264,13 +290,13 @@ mod tests {
         ui.px(PAD_BASE) as f32
     }
 
-    /// 四门语言的状态条文案在最窄条（470 基准像素）下都能完整画出。
+    /// 四门语言的状态条文案在最窄条（该语言的「无选区」宽度）下都能完整画出。
     /// 放不下时 `render` 会**整段不画**（不是截断），所以这里必须按语言逐个量（ADR 0047 B3）。
     #[test]
     fn every_language_text_fits_minimal_bar() {
         use crate::i18n::Lang;
         let ui = base();
-        let bar = layout(100, 300, 100, 600, 1080, ui);
+        let bar = layout(100, 300, 100, 600, 1920, 1080, ui);
         let avail = text_avail(&bar);
         for lang in Lang::ALL {
             let spec =
@@ -295,16 +321,17 @@ mod tests {
     #[test]
     fn layout_hits_all_buttons() {
         let ui = base();
-        let bar = layout(100, 800, 100, 600, 1080, ui);
+        let bar = layout(100, 800, 100, 600, 1920, 1080, ui);
         let (bar_h, btn, pad, gap) = (ui.px(BAR_H_BASE), ui.px(BTN_BASE), ui.px(PAD_BASE), ui.px(4.0));
         let cy = bar_h / 2; // 客户区坐标（窗口 = 状态条矩形）
         let at = |i: i32| bar.rect.w - pad - i * (btn + gap) - btn / 2;
-        // 右侧五个按钮：取消在最右，向左依次完成、贴图、另存为、撤销
+        // 右侧六个按钮：取消在最右，向左依次完成、贴图、快存、另存为、撤销
         assert_eq!(bar.hit(at(0), cy), Some(Button::Cancel));
         assert_eq!(bar.hit(at(1), cy), Some(Button::Done));
         assert_eq!(bar.hit(at(2), cy), Some(Button::Pin));
-        assert_eq!(bar.hit(at(3), cy), Some(Button::SaveAs));
-        assert_eq!(bar.hit(at(4), cy), Some(Button::Undo));
+        assert_eq!(bar.hit(at(3), cy), Some(Button::QuickSave));
+        assert_eq!(bar.hit(at(4), cy), Some(Button::SaveAs));
+        assert_eq!(bar.hit(at(5), cy), Some(Button::Undo));
         // 左侧空白（原模式按钮位置）无命中
         assert_eq!(bar.hit(pad + btn / 2, cy), None);
         // 中间空白无命中
@@ -313,13 +340,42 @@ mod tests {
 
     #[test]
     fn bar_falls_back_above_when_no_room_below() {
-        let bar = layout(100, 800, 900, 160, 1080, base());
+        let bar = layout(100, 800, 900, 160, 1920, 1080, base());
         assert!(bar.rect.y + bar.rect.h <= 900, "视口下方无空间时应放上方");
+    }
+
+    /// 窄屏 + 高缩放：状态条宽度必须夹在屏幕内（ADR 0070 多了「快存」按钮、最小宽抬到 560）。
+    /// 1024 宽 @200% 时 560 基准像素 = 1120 物理像素，不夹取就会把按钮排到屏幕外。
+    /// 横向位置也得夹住：视口可能越过屏边界（多屏拼接 / 非零原点）。
+    #[test]
+    fn bar_width_fits_narrow_screen() {
+        for &(screen_w, dpi) in &[(1024, 192), (1280, 144), (800, 96)] {
+            let ui = Ui::from_dpi(dpi);
+            for &vp_x in &[-400, 0, 500, screen_w - 100] {
+                let bar = layout(vp_x, 600, 0, 400, screen_w, 1080, ui);
+                assert!(
+                    bar.rect.w <= screen_w,
+                    "{screen_w}px 屏 @{dpi} DPI 下状态条宽 {} 超出屏幕",
+                    bar.rect.w
+                );
+                assert!(
+                    bar.rect.x >= 0 && bar.rect.x + bar.rect.w <= screen_w,
+                    "视口 x={vp_x} 时状态条横向越出屏幕：rect={:?}",
+                    bar.rect
+                );
+                // 最后一个按钮（撤销）仍在状态条内：按钮是唯一能点的东西，不能排出去
+                let last = bar.hits.last().expect("至少一个按钮");
+                assert!(
+                    last.0.x >= 0 && last.0.x + last.0.w <= bar.rect.w,
+                    "按钮越出状态条：{last:?}"
+                );
+            }
+        }
     }
 
     #[test]
     fn render_produces_opaque_panel() {
-        let bar = layout(0, 600, 0, 400, 1080, base());
+        let bar = layout(0, 600, 0, 400, 1920, 1080, base());
         let mut px = Pixmap::new(bar.rect.w as u32, bar.rect.h as u32).unwrap();
         let state = State {
             can_undo: true,
@@ -335,7 +391,7 @@ mod tests {
     /// 悬停给底色（与普通截图工具栏一致）：只改被悬停按钮的方框内像素。
     #[test]
     fn render_hover_highlights_button() {
-        let bar = layout(0, 600, 0, 400, 1080, base());
+        let bar = layout(0, 600, 0, 400, 1920, 1080, base());
         let draw_with = |hover: Option<Button>| {
             let mut px = Pixmap::new(bar.rect.w as u32, bar.rect.h as u32).unwrap();
             let state = State {
@@ -375,7 +431,7 @@ mod tests {
         );
     }
 
-    /// 气泡文案：五个按钮都有「名称 · 快捷键」（与普通截图工具栏同格式）。
+    /// 气泡文案：六个按钮都有「名称 · 快捷键」（与普通截图工具栏同格式）。
     #[test]
     fn every_button_has_tip_text() {
         for b in Button::ALL {
@@ -384,6 +440,11 @@ mod tests {
         }
         // 文案走语言表，断言取同一个来源，不写死某一种语言的句子
         assert_eq!(Button::Done.tip_text(0x72), format!("{} · Enter", L::BarTipDone.text()));
+        // 快存（ADR 0070）：气泡里的键名必须与 `hotkeys::register` 注册的一致
+        assert_eq!(
+            Button::QuickSave.tip_text(0x72),
+            format!("{} · {}", L::BarTipQuickSave.text(), QUICK_SAVE_COMBO)
+        );
         // 贴图键跟配置走：换成 F4 时气泡也得跟着显示 F4，不能写死 F3
         assert_eq!(
             Button::Pin.tip_text(0x73),
@@ -394,8 +455,8 @@ mod tests {
     /// 高 DPI 下状态条整体放大，按钮命中区同步（CAP-5）。
     #[test]
     fn bar_scales_with_dpi() {
-        let base_bar = layout(100, 1600, 100, 600, 1080, base());
-        let hidpi = layout(100, 1600, 100, 600, 2160, Ui::from_dpi(192));
+        let base_bar = layout(100, 1600, 100, 600, 1920, 1080, base());
+        let hidpi = layout(100, 1600, 100, 600, 3840, 2160, Ui::from_dpi(192));
         assert_eq!(hidpi.rect.h, base_bar.rect.h * 2, "状态条高度应翻倍");
         assert_eq!(hidpi.rect.w, base_bar.rect.w * 2, "状态条宽度应翻倍");
         // 最右侧按钮中心仍可命中
@@ -409,7 +470,7 @@ mod tests {
     #[test]
     #[ignore]
     fn bar_lang_dump() {
-        let bar = layout(0, 600, 0, 400, 1080, base());
+        let bar = layout(0, 600, 0, 400, 1920, 1080, base());
         let prev = crate::i18n::current();
         for lang in crate::i18n::Lang::ALL {
             crate::i18n::set_current(lang);
@@ -434,7 +495,7 @@ mod tests {
     #[test]
     #[ignore]
     fn bar_visual_dump() {
-        let bar = layout(0, 600, 0, 400, 1080, base());
+        let bar = layout(0, 600, 0, 400, 1920, 1080, base());
         for (name, palette) in [
             ("light", &crate::theme::LIGHT),
             ("dark", &crate::theme::palette(crate::theme::Theme::Dark)),
