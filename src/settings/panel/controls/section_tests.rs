@@ -74,9 +74,16 @@ mod tests {
                     RowId::Reward,
                 ],
                 Section::Toolbar => {
-                    // 组头 + 组内每个元素各一行（顺序即界面顺序，EDT-16）
-                    let mut rows = Vec::new();
-                    for g in ToolbarGroup::ALL {
+                    // UI 重设计：预览条 + 组头 + 组内每枚图标按钮。
+                    // 版式顺序按设计稿：工具 / 编辑满行，颜色与输出并排（组头在前），文件最后。
+                    let mut rows = vec![RowId::ToolbarPreview];
+                    for g in [
+                        ToolbarGroup::Tools,
+                        ToolbarGroup::Edit,
+                        ToolbarGroup::Colors,
+                        ToolbarGroup::Output,
+                        ToolbarGroup::File,
+                    ] {
                         rows.push(RowId::ToolbarGroup(g));
                         rows.extend(g.slots().iter().map(|s| RowId::Toolbar(*s)));
                     }

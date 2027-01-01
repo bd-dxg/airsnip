@@ -44,10 +44,10 @@ impl Panel {
         for item in &layout.items {
             if let Item::Row(r) = item {
                 if in_rect(r.rect, x, y) {
-                    // 分组小标题是纯展示行（UI 重设计）：不可点，也不该拦住
-                    // 鼠标下面的其它东西。它的 rect 横跨整个内容区，
+                    // 分组小标题与工具栏预览条是纯展示行（UI 重设计）：不可点，也不该拦住
+                    // 鼠标下面的其它东西。它们的 rect 横跨整个内容区，
                     // 不排除的话会变成一个看不见的点击死角。
-                    if r.kind == RowKind::GroupTitle {
+                    if matches!(r.kind, RowKind::GroupTitle | RowKind::ToolbarPreview) {
                         return None;
                     }
                     // 按钮行只有按钮本身可点：点在「恢复默认 / 版本更新」按钮外的同一行算点空白

@@ -22,7 +22,10 @@ pub(super) fn draw_row(pixmap: &mut Pixmap, panel: &Panel, row: &Row, idx: usize
     // 按钮行不高亮整行（否则是一条长条），改由按钮自身高亮（见 `buttons::draw_button`）；
     // 「关于」行亦然——整行只有一个「我要反馈」按钮可点。
     // 卡片 / 分段行各自画高亮（卡片描边、分段胶囊），不走整行底色。
-    if hovered && !matches!(row.kind, RowKind::Button | RowKind::About | RowKind::Segments) {
+    if hovered
+        && !matches!(row.kind, RowKind::Button | RowKind::About | RowKind::Segments)
+        && !matches!(row.id, RowId::Toolbar(_))
+    {
         rounded_rect(pixmap, row.hover, (6.0 * s) as f32, p.row_hover, None);
     }
     let size = 16.0 * s;
@@ -32,8 +35,9 @@ pub(super) fn draw_row(pixmap: &mut Pixmap, panel: &Panel, row: &Row, idx: usize
     // 这里再画一次 `row.label`（两个字「提示」）就会与它重叠
     if !matches!(
         row.kind,
-        RowKind::Qr | RowKind::Group | RowKind::GroupTitle | RowKind::Segments
+        RowKind::Qr | RowKind::Group | RowKind::GroupTitle | RowKind::Segments | RowKind::ToolbarPreview
     ) && row.id != RowId::Widenote
+        && !matches!(row.id, RowId::Toolbar(_))
     {
         // 快捷键单元格（ADR 0041）：标签左、键帽右并排，垂直居中
         let ly = row.rect.y as f32 + (row.rect.h as f32 - size * 1.2) / 2.0;
@@ -43,7 +47,14 @@ pub(super) fn draw_row(pixmap: &mut Pixmap, panel: &Panel, row: &Row, idx: usize
         draw_text(pixmap, lx, ly, label, size, p.text);
     }
     match row.kind {
-        RowKind::Toggle => super::widgets::draw_toggle(pixmap, panel, row),
+        // UI 重设计：工具栏元素按钮（图标+文字方块）用专用绘制，其余开关仍画胶囊
+        RowKind::Toggle => {
+            if matches!(row.id, RowId::Toolbar(_)) {
+                super::toolbar_page::draw_slot(pixmap, panel, row, hovered);
+            } else {
+                super::widgets::draw_toggle(pixmap, panel, row);
+            }
+        }
         RowKind::Group => super::toolbar_page::draw_group(pixmap, panel, row, hovered),
         RowKind::KeyCap => super::keycap::draw(pixmap, panel, row, hovered),
         RowKind::Radio => {
@@ -66,6 +77,8 @@ pub(super) fn draw_row(pixmap: &mut Pixmap, panel: &Panel, row: &Row, idx: usize
         // UI 重设计：分组小标题与分段按钮
         RowKind::GroupTitle => super::page_controls::draw_group_title(pixmap, panel, row),
         RowKind::Segments => super::page_controls::draw_segment(pixmap, panel, row, hovered),
+        // UI 重设计：工具栏页顶部预览条
+        RowKind::ToolbarPreview => super::toolbar_page::draw_preview(pixmap, panel, row),
     }
 }
 

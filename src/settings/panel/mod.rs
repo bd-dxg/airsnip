@@ -31,6 +31,7 @@ mod surface;
 mod textbox;
 mod theme_card;
 mod theme_watch;
+mod toolbar_glyph;
 mod toolbar_page;
 mod update;
 mod waterpage;

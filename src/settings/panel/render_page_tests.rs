@@ -115,6 +115,67 @@ fn about_page_paints_homepage_row() {
     }
 }
 
+/// 工具栏页（UI 重设计）渲染过一遍：顶部预览条、第一组组头与第一枚图标按钮都得有墨。
+/// 预览条与按钮是新 `RowKind` 分支，漏画会整块空白。
+#[test]
+fn toolbar_page_paints_preview_groups_and_buttons() {
+    use crate::overlay::geometry::SelRect;
+    use crate::settings::panel::controls::RowId;
+    for theme in [crate::theme::Theme::Light, crate::theme::Theme::Dark] {
+        let panel = panel_for_test(Section::Toolbar, theme, KeyGroup::Capture);
+        let (pm, layout) = paint(&panel);
+        let bg = panel.palette.bg;
+        let row_of = |want: RowId| {
+            layout
+                .items
+                .iter()
+                .find_map(|it| match it {
+                    Item::Row(r) if r.id == want => Some(r),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{theme:?} 工具栏页应有 {want:?} 行"))
+        };
+        let preview = row_of(RowId::ToolbarPreview);
+        assert!(
+            ink_of(&pm, preview.rect, bg) > 30,
+            "{theme:?} 预览条没画出来：{:?}",
+            preview.rect
+        );
+        let group = layout
+            .items
+            .iter()
+            .find_map(|it| match it {
+                Item::Row(r) if r.kind == RowKind::Group => Some(r.rect),
+                _ => None,
+            })
+            .expect("工具栏页应有分组组头");
+        assert!(ink_of(&pm, group, bg) > 10, "{theme:?} 组头（勾选框 + 组名）没画出来");
+        let slot = crate::settings::ToolbarSlot::all()
+            .map(RowId::Toolbar)
+            .map(|id| row_of(id).rect)
+            .next()
+            .expect("工具栏页应有图标按钮");
+        assert!(ink_of(&pm, slot, bg) > 30, "{theme:?} 第一枚图标按钮没画出来：{slot:?}");
+        // 按钮常态就有卡片底色（不是只能靠悬停才看出背景）：按钮内左侧空白处像素与面板底不同
+        let probe = pm
+            .pixel((slot.x + 4) as u32, (slot.y + slot.h / 2) as u32)
+            .expect("按钮内像素");
+        assert!(
+            (probe.red(), probe.green(), probe.blue()) != (bg[0], bg[1], bg[2]),
+            "{theme:?} 工具栏按钮常态应有底色（与面板底 {} 相同了）",
+            bg[0]
+        );
+        // 整页底部提示常显：所有按钮之下也得有墨（页脚提示区）
+        let hint = SelRect {
+            x: crate::settings::panel::controls::NAV_W + crate::settings::panel::controls::PAD,
+            y: layout.height - 26,
+            w: 500,
+            h: 22,
+        };
+        assert!(ink_of(&pm, hint, bg) > 10, "{theme:?} 工具栏页脚提示没画出来");
+    }
+}
+
 /// 保存页渲染过一遍（OUT-2 / ADR 0041）：**文件名输入框**里有模板文本、
 /// **保存位置**行有目录文本、**预览**行有完整路径——三者都必须真有墨迹。
 #[test]

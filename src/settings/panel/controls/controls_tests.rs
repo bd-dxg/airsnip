@@ -109,11 +109,11 @@ mod tests {
         assert_eq!(reward.control.h, QR_ROW_H, "控件区高度应与行一致");
     }
 
-    /// 「工具栏」页单元格必须容得下「标签 + 开关」（5 列很窄，标签太长会压到开关上）。
-    /// 用真实字体量宽，改标签或改列数时能当场报错；每档缩放都查（单元格宽是整除，
+    /// 「工具栏」页图标按钮必须容得下按钮文字（15px，居中不溢出）。
+    /// 用真实字体量宽，改标签或改列数时能当场报错；每档缩放都查（按钮宽是整除，
     /// 余数随缩放变化，1.0 下放得下不等于 1.5 下也放得下）。
     #[test]
-    fn toolbar_cells_fit_label_and_toggle() {
+    fn toolbar_buttons_fit_labels() {
         let total = crate::settings::ToolbarSlot::all().count();
         for scale in [1.0f32, 1.25, 1.5, 2.0] {
             let l = layout(Section::Toolbar, scale);
@@ -122,21 +122,22 @@ mod tests {
                 let Item::Row(r) = item else { continue };
                 let RowId::Toolbar(slot) = r.id else { continue };
                 cells += 1;
-                let spec = crate::render::text::FontSpec::new(16.0 * scale);
+                let spec = crate::render::text::FontSpec::new(15.0 * scale);
                 let (label_w, _) = crate::render::text::measure(slot.label(), &spec);
-                let avail = (r.control.x - (r.rect.x + r.label_pad)) as f32;
+                let avail =
+                    r.rect.w as f32 - 2.0 * (crate::settings::panel::controls::toolbar_layout::BTN_PAD as f32 * scale);
                 assert!(
                     label_w <= avail,
-                    "@{scale}x 「{}」宽 {label_w}px，超过单元格可用宽度 {avail}px",
+                    "@{scale}x 「{}」宽 {label_w}px，超过按钮可用宽度 {avail}px",
                     slot.label()
                 );
                 assert!(
-                    r.control.x + r.control.w <= r.rect.x + r.rect.w,
-                    "@{scale}x 「{}」的开关超出单元格",
+                    r.rect.w > 0 && r.rect.h > 0,
+                    "@{scale}x 「{}」按钮尺寸非法",
                     slot.label()
                 );
             }
-            assert_eq!(cells, total, "@{scale}x 每个元素都应有开关单元格");
+            assert_eq!(cells, total, "@{scale}x 每个元素都应有图标按钮");
         }
     }
 
@@ -158,15 +159,15 @@ mod tests {
                     if let Item::Row(r) = item {
                         assert!(r.rect.x + r.rect.w <= w, "{sec:?} 行超出右边界");
                         assert!(r.rect.y + r.rect.h <= l.height, "{sec:?} 行超出下边界");
-                        if r.kind == RowKind::GroupTitle {
-                            // 分组小标题是纯展示行：`control` / `hover` 按约定是空矩形
+                        if matches!(r.kind, RowKind::GroupTitle | RowKind::ToolbarPreview) {
+                            // 分组小标题与工具栏预览条是纯展示行：`control` / `hover` 按约定是空矩形
                             // （不参与命中），但 `rect` 本身必须在内容区内且非空。
                             // 之前只把它从 `control` 断言里摘出去、不补自己的断言，
                             // 等于把这行从检查范围里放走了。
-                            assert!(r.rect.w > 0 && r.rect.h > 0, "{:?} @{scale}x 标题行尺寸非法", r.id);
+                            assert!(r.rect.w > 0 && r.rect.h > 0, "{:?} @{scale}x 纯展示行尺寸非法", r.id);
                             assert!(
                                 r.rect.x >= (NAV_W as f32 * scale) as i32,
-                                "{:?} @{scale}x 标题行应落在内容区内",
+                                "{:?} @{scale}x 纯展示行应落在内容区内",
                                 r.id
                             );
                             assert!(

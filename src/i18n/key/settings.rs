@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! 设置面板文案键（`settings.*`，133 条）。
+//! 设置面板文案键（`settings.*`，134 条）。
 
 keys!(
     SettingsKey,
@@ -81,7 +81,9 @@ keys!(
         SlotCopy,
         SlotSave,
         SlotQuickSave,
-        /// 工具栏页脚注：文件组全隐时的提醒（EDT-16 R7）。
+        /// 工具栏页顶部预览条标签（UI 重设计）。
+        ToolbarPreview,
+        /// 工具栏页脚注：隐藏 ≠ 禁用（EDT-16 R7）。
         ToolbarFooterHint,
 
         // ── 快捷键页（settings.hotkeys.*）──
