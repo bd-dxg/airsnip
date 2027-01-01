@@ -11,7 +11,7 @@ use crate::render::text as dwrite;
 
 use super::Panel;
 use super::controls::{Item, Row, RowId};
-use super::draw::draw_text;
+use super::row_draw::draw_text;
 
 /// 滑杆行点击：四角文本框进入编辑 / 滑杆按下开始拖动 / 提示行吞掉点击。
 pub(super) fn on_click(panel: &mut Panel, id: RowId, x: i32) -> bool {

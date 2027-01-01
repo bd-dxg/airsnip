@@ -144,6 +144,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         VarTimestamp => "Unix 毫秒時間戳（同秒多次儲存也不會重名）",
         VarEnv => "環境變數，如 %USERPROFILE%、%TEMP%",
 
+        ThemeGroupTitle => "主題",
         ThemeFollowSystem => "跟隨系統",
         ThemeLight => "淺色",
         ThemeDark => "深色",
@@ -152,6 +153,12 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         Scale125 => "介面縮放·125%",
         Scale150 => "介面縮放·150%",
         Scale175 => "介面縮放·175%",
+        ScaleGroupTitle => "介面縮放",
+        Scale100Short => "100%",
+        Scale125Short => "125%",
+        Scale150Short => "150%",
+        Scale175Short => "175%",
+        Scale200Short => "200%",
         Scale200 => "介面縮放·200%",
         ScaleAutoValue => "自動",
 

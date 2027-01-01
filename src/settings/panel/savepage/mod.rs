@@ -15,7 +15,7 @@ use crate::render::text as dwrite;
 
 use super::Panel;
 use super::controls::{Row, RowId};
-use super::draw::draw_text;
+use super::row_draw::draw_text;
 
 mod help;
 mod select;

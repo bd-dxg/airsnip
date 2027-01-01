@@ -6,16 +6,24 @@
 use crate::i18n::SettingsKey as K;
 use crate::settings::{ToolbarGroup, ToolbarSlot};
 
+mod card;
+#[cfg(test)]
+mod controls_tests;
 mod grid;
 mod grid_pages;
 #[cfg(test)]
 mod grid_tests;
+#[cfg(test)]
+mod hotkey_tests;
 mod keyrows;
 mod keys;
 mod layout;
 mod rows;
 mod scale;
+#[cfg(test)]
+mod section_tests;
 mod sections;
+mod segment;
 mod tabs;
 mod toolbar_layout;
 use grid::*;
@@ -79,6 +87,17 @@ pub const KEYCAP_H: i32 = 30;
 pub const INPUT_H: i32 = 34;
 /// 快捷键页子页签行的高度（ADR 0041）。
 pub const TAB_H: i32 = 32;
+/// 分组小标题行高度（UI 重设计）：比标准行矮，只装一行 13px 小字。
+/// 下列四个常量与 `ROW_H` / `TAB_H` 同口径：**均为 1× 下的逻辑像素**，
+/// 实际使用时统一乘 `scale`。
+pub const GROUP_TITLE_H: i32 = 28;
+/// 分段选择行高度（UI 重设计：界面缩放的 6 段按钮）。
+pub const SEGMENT_H: i32 = 40;
+/// 主题卡片**卡片体**高度（不含下方文字标签，见 `THEME_CARD_CAPTION_H`）。
+pub const THEME_CARD_H: i32 = 116;
+/// 主题卡片下方文字标签占的高度：含文字本身与它到卡片的间隙
+/// （间隙由 `draw_theme_card` 里的 `7 * s` 消耗，剩余给 14px 字）。
+pub const THEME_CARD_CAPTION_H: i32 = 30;
 /// 子页签左右内边距（文字之外）。
 pub const TAB_PAD: i32 = 16;
 /// 分段控件内选中胶囊相对单元格的内缩：有内缩 + 外框才看得出「这是一排可点的按钮」。
@@ -202,6 +221,10 @@ pub enum RowId {
     UiScale175,
     /// 界面缩放：固定 200%。
     UiScale200,
+    /// 分组小标题·主题（外观页，UI 重设计）：纯展示，不参与命中。
+    TitleTheme,
+    /// 分组小标题·界面缩放（外观页，UI 重设计）：纯展示，不参与命中。
+    TitleScale,
     // 旧版只有一个「整条路径模板」输入框（`QuickTemplate`），ADR 0041 改成目录 + 文件名。
     /// 关于（版本与许可）。
     About,
@@ -257,504 +280,4 @@ pub enum RowId {
     Toolbar(ToolbarSlot),
     /// 工具栏组头（EDT-16）：整组全显 / 全隐，部分可见时半选。
     ToolbarGroup(ToolbarGroup),
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn layout_has_nav_and_rows() {
-        let l = layout(Section::General, 1.0);
-        let nav: Vec<_> = l
-            .items
-            .iter()
-            .filter_map(|i| match i {
-                Item::Nav(s) => Some(*s),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(nav, Section::ALL);
-        let rows: Vec<_> = l
-            .items
-            .iter()
-            .filter_map(|i| match i {
-                Item::Row(r) => Some(r.id),
-                _ => None,
-            })
-            .collect();
-        assert!(rows.contains(&RowId::Autostart));
-        assert!(rows.contains(&RowId::Lang));
-        assert!(l.height > 0);
-    }
-
-    /// 桌面窗口比例：任何分类页的内容都不得把窗口撑高（宽必须大于高），
-    /// 行数最多的快捷键页（三列排布后 6 行 + 2 行）也必须落在固定高内。
-    #[test]
-    fn panel_stays_landscape_for_every_section() {
-        for s in [1.0f32, 1.5, 2.0] {
-            for sec in Section::ALL {
-                let l = layout(sec, s);
-                assert!(
-                    l.height <= (H as f32 * s) as i32,
-                    "{sec:?} @{s}x 内容 {} 超过固定高",
-                    l.height
-                );
-                assert!(
-                    l.height < (W as f32 * s) as i32,
-                    "{sec:?} @{s}x 变成高 ≥ 宽：{} vs {}",
-                    l.height,
-                    (W as f32 * s) as i32
-                );
-            }
-            assert_eq!(
-                layout(Section::Hotkeys, s).height,
-                (H as f32 * s) as i32,
-                "@{s}x 快捷键页应落在固定高内"
-            );
-        }
-    }
-
-    /// 快捷键页两列（ADR 0041：标签左、键帽右）：同一视觉行最多两项，且每组只排自己的项。
-    #[test]
-    fn hotkeys_use_two_columns() {
-        for s in [1.0f32, 1.5, 2.0] {
-            for g in KeyGroup::ALL {
-                let l = layout_with(Section::Hotkeys, s, g);
-                let mut ys: std::collections::BTreeMap<i32, usize> = std::collections::BTreeMap::new();
-                let mut n = 0;
-                for item in &l.items {
-                    let Item::Row(r) = item else { continue };
-                    if r.kind == RowKind::KeyCap {
-                        n += 1;
-                        *ys.entry(r.rect.y).or_insert(0) += 1;
-                    }
-                }
-                let want = rows_of(g).count();
-                assert_eq!(n, want, "@{s}x {:?} 组应有 {want} 项", g);
-                assert!(ys.values().all(|&c| c <= 2), "@{s}x {:?} 同一行不应超过两项", g);
-                assert!(ys.len() <= 6, "@{s}x {:?} 行数应受控：{}", g, ys.len());
-            }
-        }
-    }
-
-    /// 保存页的两个子页签（issue #313）：保存 / 预设水印，都在固定高内且行集合正确。
-    #[test]
-    fn save_page_has_two_sub_tabs_and_watermark_rows_fit() {
-        // 子页签写「预设水印」而不是「水印」：与工具栏水印工具区分
-        assert_eq!(SaveTab::Watermark.title(), K::WaterPresetTab.text());
-        for s in [1.0f32, 1.5, 2.0] {
-            // 新文案「预设水印」更长：子页签不重叠、不越出面板（与 `tabs_sit_in_one_row` 同口径）
-            let l0 = layout_full(Section::Save, s, KeyGroup::Capture, SaveTab::Save);
-            let tab_items: Vec<&Tab> = l0
-                .items
-                .iter()
-                .filter_map(|it| match it {
-                    Item::Tab(t) => Some(t),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(
-                tab_items.iter().map(|t| t.id).collect::<Vec<_>>(),
-                SaveTab::ALL.iter().map(|t| TabId::Save(*t)).collect::<Vec<_>>(),
-                "@{s}x 保存页应有两个子页签"
-            );
-            for w in tab_items.windows(2) {
-                assert!(
-                    w[0].rect.x + w[0].rect.w <= w[1].rect.x,
-                    "@{s}x 子页签重叠：{:?} / {:?}",
-                    w[0].rect,
-                    w[1].rect
-                );
-            }
-            let nav_w = (NAV_W as f32 * s) as i32;
-            let right = (W as f32 * s) as i32;
-            for t in &tab_items {
-                assert!(t.rect.x >= nav_w, "@{s}x 子页签应在导航栏右侧：{:?}", t.rect);
-                assert!(t.rect.x + t.rect.w <= right, "@{s}x 子页签越出面板：{:?}", t.rect);
-            }
-            for tab in SaveTab::ALL {
-                let l = layout_full(Section::Save, s, KeyGroup::Capture, tab);
-                assert!(l.height <= (H as f32 * s) as i32, "@{s}x Save/{tab:?} 内容超过固定高");
-                if tab == SaveTab::Watermark {
-                    let rows: Vec<RowId> = l
-                        .items
-                        .iter()
-                        .filter_map(|it| match it {
-                            Item::Row(r) => Some(r.id),
-                            _ => None,
-                        })
-                        .collect();
-                    assert_eq!(
-                        rows,
-                        vec![
-                            RowId::WaterTopLeft,
-                            RowId::WaterTopRight,
-                            RowId::WaterBottomLeft,
-                            RowId::WaterBottomRight,
-                            RowId::WaterFont,
-                            RowId::WaterColor,
-                            RowId::WaterBgAlpha,
-                            RowId::WaterHint,
-                        ]
-                    );
-                }
-            }
-        }
-    }
-
-    /// 子页签（ADR 0041）：三个页签同在一行、互不重叠、向右递增，且都落在内容区内。
-    #[test]
-    fn tabs_sit_in_one_row() {
-        for s in [1.0f32, 1.5, 2.0] {
-            let l = layout(Section::Hotkeys, s);
-            let tabs: Vec<&Tab> = l
-                .items
-                .iter()
-                .filter_map(|it| match it {
-                    Item::Tab(t) => Some(t),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(tabs.len(), KeyGroup::ALL.len(), "@{s}x 应有三个子页签");
-            assert_eq!(
-                tabs.iter().map(|t| t.id).collect::<Vec<_>>(),
-                KeyGroup::ALL.iter().map(|g| TabId::Key(*g)).collect::<Vec<_>>(),
-                "@{s}x 页签顺序应与 ALL 一致"
-            );
-            let h = (TAB_H as f32 * s) as i32;
-            assert!(tabs.iter().all(|t| t.rect.h == h), "@{s}x 页签高度应一致");
-            assert!(tabs.iter().all(|t| t.rect.y == tabs[0].rect.y), "@{s}x 应同一行");
-            for w in tabs.windows(2) {
-                assert!(
-                    w[0].rect.x + w[0].rect.w <= w[1].rect.x,
-                    "@{s}x 页签重叠：{:?} / {:?}",
-                    w[0].rect,
-                    w[1].rect
-                );
-            }
-            let nav_w = (NAV_W as f32 * s) as i32;
-            let right = (W as f32 * s) as i32;
-            for t in &tabs {
-                assert!(t.rect.x >= nav_w, "@{s}x 页签应在导航栏右侧：{:?}", t.rect);
-                assert!(t.rect.x + t.rect.w <= right, "@{s}x 页签越出面板：{:?}", t.rect);
-            }
-        }
-    }
-
-    /// 分组完整性（ADR 0041）：三组合集必须恰好盖住 `KEY_ROWS`，且一行只属一组。
-    /// 漏归组的新行会在面板上直接消失（改表忘填 group 的静默错）。
-    #[test]
-    fn every_key_row_belongs_to_exactly_one_group() {
-        let mut seen: Vec<RowId> = Vec::new();
-        for g in KeyGroup::ALL {
-            for spec in rows_of(g) {
-                assert!(!seen.contains(&spec.id), "{:?} 同时出现在多个组里", spec.id);
-                seen.push(spec.id);
-            }
-        }
-        assert_eq!(seen.len(), KEY_ROWS.len(), "有行没归组（或归了不存在的组）");
-        for spec in &KEY_ROWS {
-            assert!(seen.contains(&spec.id), "{:?} 没有被任何子页签收录", spec.id);
-        }
-    }
-
-    /// 快捷键单元格（ADR 0041）：标签左、键帽右，两者同一行；键帽框垂直居中且不高出单元格。
-    #[test]
-    fn keycap_label_and_caps_side_by_side() {
-        for scale in [1.0f32, 1.25, 1.5, 2.0] {
-            let l = layout(Section::Hotkeys, scale);
-            for item in &l.items {
-                let Item::Row(r) = item else { continue };
-                if r.kind != RowKind::KeyCap {
-                    continue;
-                }
-                let top_gap = r.control.y - r.rect.y;
-                let bottom_gap = r.rect.y + r.rect.h - (r.control.y + r.control.h);
-                assert!((top_gap - bottom_gap).abs() <= 2, "{:?} @{scale}x 键帽应垂直居中", r.id);
-                assert!(r.control.h <= r.rect.h, "{:?} @{scale}x 键帽不应高出单元格", r.id);
-                assert!(r.control.x > r.rect.x, "{:?} @{scale}x 键帽应在标签右侧", r.id);
-            }
-        }
-    }
-
-    /// 底部两行（全部恢复默认 / 提示）**固定在右下角**（ADR 0041）：
-    /// 三组行数不同（2/3/6 行），但两行的 y 必须完全一致——否则切页签时会上下跳。
-    #[test]
-    fn hotkey_footer_is_pinned_across_groups() {
-        for s in [1.0f32, 1.25, 1.5, 2.0] {
-            let mut seen: Vec<((i32, i32), (i32, i32))> = Vec::new();
-            for g in KeyGroup::ALL {
-                let l = layout_with(Section::Hotkeys, s, g);
-                let mut btn = None;
-                let mut hint = None;
-                for item in &l.items {
-                    let Item::Row(r) = item else { continue };
-                    match r.id {
-                        RowId::ResetKeys => btn = Some((r.rect.x, r.rect.y)),
-                        RowId::Widenote => hint = Some((r.rect.x, r.rect.y)),
-                        _ => {}
-                    }
-                }
-                let (btn, hint) = (btn.expect("应有全部恢复默认"), hint.expect("应有提示行"));
-                // 右对齐到内容区右缘、贴底部（两行 + 下边距）
-                assert_eq!(btn.0 + 0, hint.0, "@{s}x 两行应同一左缘（整行行）");
-                assert_eq!(btn.0, (NAV_W as f32 * s) as i32, "@{s}x 底块应占整行宽度");
-                let row_h = (ROW_H as f32 * s) as i32;
-                assert_eq!(hint.1, btn.1 + row_h, "@{s}x 提示行应在按钮下方一行");
-                let bottom = hint.1 + row_h;
-                assert!(bottom <= (H as f32 * s) as i32, "@{s}x 底块超出面板：{bottom}");
-                assert!(
-                    bottom >= (H as f32 * s) as i32 - (PAD as f32 * s) as i32 - 2,
-                    "@{s}x 底块应贴底而不是跟着内容走：{bottom}"
-                );
-                seen.push((btn, hint));
-            }
-            for w in seen.windows(2) {
-                assert_eq!(w[0], w[1], "@{s}x 切组后底块位置变了：{:?} vs {:?}", w[0], w[1]);
-            }
-        }
-    }
-
-    #[test]
-    fn each_section_has_its_rows() {
-        for sec in Section::ALL {
-            let l = layout(sec, 1.0);
-            let rows: Vec<_> = l
-                .items
-                .iter()
-                .filter_map(|i| match i {
-                    Item::Row(r) => Some(r.id),
-                    _ => None,
-                })
-                .collect();
-            let expected = match sec {
-                Section::General => vec![
-                    // 8 个开关集中在网格里，语言 / 日志按钮 / 配置路径三行整行排在网格之后（ADR 0068）
-                    RowId::Autostart,
-                    RowId::ConfirmCancel,
-                    RowId::PinPosCenter,
-                    RowId::DoubleClick,
-                    RowId::WindowSnap,
-                    RowId::ControlSnap,
-                    RowId::KeyHints,
-                    RowId::ColorPicker,
-                    RowId::Lang,
-                    RowId::OpenLogFolder,
-                    RowId::ConfigPath,
-                ],
-                Section::Hotkeys => {
-                    // 子页签当前组（默认「截图」）的键帽 + 底部两行
-                    let mut want: Vec<RowId> = rows_of(KeyGroup::Capture).map(|s| s.id).collect();
-                    want.push(RowId::ResetKeys);
-                    want.push(RowId::Widenote);
-                    want
-                }
-                Section::Save => vec![
-                    RowId::SaveNotify,
-                    RowId::SaveCopy,
-                    RowId::QuickDir,
-                    RowId::QuickName,
-                    RowId::QuickFormat,
-                    RowId::QuickOnExist,
-                    RowId::QuickPreview,
-                    RowId::SaveOpenFolder,
-                    RowId::VarHelp,
-                ],
-                Section::Appearance => vec![
-                    RowId::ThemeFollow,
-                    RowId::ThemeLight,
-                    RowId::ThemeDark,
-                    RowId::UiScaleAuto,
-                    RowId::UiScale100,
-                    RowId::UiScale125,
-                    RowId::UiScale150,
-                    RowId::UiScale175,
-                    RowId::UiScale200,
-                ],
-                Section::About => vec![
-                    RowId::About,
-                    RowId::Homepage,
-                    RowId::Repo,
-                    RowId::Licenses,
-                    RowId::CheckUpdate,
-                    RowId::AutoCheckUpdate,
-                    RowId::Reward,
-                ],
-                Section::Toolbar => {
-                    // 组头 + 组内每个元素各一行（顺序即界面顺序，EDT-16）
-                    let mut rows = Vec::new();
-                    for g in ToolbarGroup::ALL {
-                        rows.push(RowId::ToolbarGroup(g));
-                        rows.extend(g.slots().iter().map(|s| RowId::Toolbar(*s)));
-                    }
-                    rows
-                }
-            };
-            assert_eq!(rows, expected, "节 {sec:?} 行集合错误");
-        }
-    }
-
-    /// 快捷键行（ADR 0041：标签左、键帽右）：键帽框固定宽、清除按钮在框外侧不压键帽；
-    /// 标签在框左且不与键帽重叠。
-    #[test]
-    fn keycap_rows_have_clear_button() {
-        for scale in [1.0f32, 1.5, 2.0] {
-            for g in KeyGroup::ALL {
-                let l = layout_with(Section::Hotkeys, scale, g);
-                for item in &l.items {
-                    let Item::Row(r) = item else { continue };
-                    if r.kind == RowKind::KeyCap {
-                        assert!(r.clear.w > 0 && r.clear.h > 0, "{:?} 应有清除按钮", r.id);
-                        assert!(
-                            r.control.x + r.control.w <= r.clear.x,
-                            "@{scale}x {:?} 键帽框不应与清除按钮重叠",
-                            r.id
-                        );
-                        assert!(r.clear.x + r.clear.w <= r.rect.x + r.rect.w, "清除按钮越出单元格");
-                        // 标签区：从单元格左内缘到键帽框左缘，必须放得下真实字宽
-                        let spec = crate::render::text::FontSpec::new(16.0 * scale);
-                        let (lw, _) = crate::render::text::measure(r.label, &spec);
-                        let avail = (r.control.x - (r.rect.x + r.label_pad)) as f32;
-                        assert!(lw <= avail, "@{scale}x「{}」宽 {lw}px，超过标签区 {avail}px", r.label);
-                    } else {
-                        assert_eq!(r.clear.w, 0, "{:?} 非键帽行不应有清除按钮", r.id);
-                    }
-                }
-            }
-        }
-    }
-
-    /// 任意缩放下键帽框都能装下最长的组合键文本（`Shift+F1`）与捕获提示（`按下新键…`）。
-    #[test]
-    fn keycap_keeps_usable_width_at_any_scale() {
-        for scale in [1.0f32, 1.25, 1.5, 2.0] {
-            let spec = crate::render::text::FontSpec::new(16.0 * scale);
-            let need = ["Shift+F1", "按下新键…"]
-                .iter()
-                .map(|t| crate::render::text::measure(t, &spec).0)
-                .fold(0.0f32, f32::max);
-            let l = layout(Section::Hotkeys, scale);
-            for item in &l.items {
-                if let Item::Row(r) = item
-                    && r.kind == RowKind::KeyCap
-                {
-                    assert!(
-                        r.control.w as f32 >= need + 8.0 * scale,
-                        "{:?} 在 {scale}x 下键帽过窄：{} < {need}",
-                        r.id,
-                        r.control.w
-                    );
-                    assert!(r.clear.w >= 20, "{:?} 在 {scale}x 下清除按钮过小", r.id);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn rows_do_not_overlap_nav() {
-        let l = layout(Section::Hotkeys, 1.0);
-        for item in &l.items {
-            if let Item::Row(r) = item {
-                assert!(r.rect.x >= NAV_W, "内容行不得进入导航区：{r:?}");
-            }
-        }
-    }
-
-    /// 通用页的标签必须横得下（含新增的「长截图日志（不含密码，可删）」）：
-    /// 标准行的标签区 = 从 `rect.x + label_pad` 到控件区左缘，超了会和右侧控件叠在一起。
-    #[test]
-    fn general_labels_fit_before_controls() {
-        for scale in [1.0f32, 1.25, 1.5, 2.0] {
-            let spec = crate::render::text::FontSpec::new(16.0 * scale);
-            let l = layout(Section::General, scale);
-            let mut avail = 0i32;
-            for item in &l.items {
-                let Item::Row(r) = item else { continue };
-                let (lw, _) = crate::render::text::measure(r.label, &spec);
-                let w = r.control.x - (r.rect.x + r.label_pad);
-                assert!(lw <= w as f32, "@{scale}x「{}」宽 {lw}px，超过标签区 {w}px", r.label);
-                // 配置文件路径是撑到内容区右缘的宽行（ADR 0067），不能当作标准行的标签区宽度
-                if r.id != RowId::ConfigPath {
-                    avail = w;
-                }
-            }
-            // 开关行文案随状态变（ADR 0036）：动态写法同样要放得下
-            for text in ["贴图位置·屏幕中间", "双击选区空白·贴到屏幕"] {
-                let (lw, _) = crate::render::text::measure(text, &spec);
-                assert!(lw <= avail as f32, "@{scale}x 动态文案「{text}」超过标签区 {avail}px");
-            }
-        }
-    }
-
-    #[test]
-    fn about_reward_row_is_taller_than_standard() {
-        let l = layout(Section::About, 1.0);
-        let reward = l
-            .items
-            .iter()
-            .find_map(|i| match i {
-                Item::Row(r) if r.id == RowId::Reward => Some(r),
-                _ => None,
-            })
-            .expect("关于页应有支持项目行");
-        assert_eq!(reward.rect.h, QR_ROW_H, "赞赏码行高度应为 QR_ROW_H");
-        assert_eq!(reward.control.h, QR_ROW_H, "控件区高度应与行一致");
-    }
-
-    /// 「工具栏」页单元格必须容得下「标签 + 开关」（5 列很窄，标签太长会压到开关上）。
-    /// 用真实字体量宽，改标签或改列数时能当场报错；每档缩放都查（单元格宽是整除，
-    /// 余数随缩放变化，1.0 下放得下不等于 1.5 下也放得下）。
-    #[test]
-    fn toolbar_cells_fit_label_and_toggle() {
-        let total = crate::settings::ToolbarSlot::all().count();
-        for scale in [1.0f32, 1.25, 1.5, 2.0] {
-            let l = layout(Section::Toolbar, scale);
-            let mut cells = 0;
-            for item in &l.items {
-                let Item::Row(r) = item else { continue };
-                let RowId::Toolbar(slot) = r.id else { continue };
-                cells += 1;
-                let spec = crate::render::text::FontSpec::new(16.0 * scale);
-                let (label_w, _) = crate::render::text::measure(slot.label(), &spec);
-                let avail = (r.control.x - (r.rect.x + r.label_pad)) as f32;
-                assert!(
-                    label_w <= avail,
-                    "@{scale}x 「{}」宽 {label_w}px，超过单元格可用宽度 {avail}px",
-                    slot.label()
-                );
-                assert!(
-                    r.control.x + r.control.w <= r.rect.x + r.rect.w,
-                    "@{scale}x 「{}」的开关超出单元格",
-                    slot.label()
-                );
-            }
-            assert_eq!(cells, total, "@{scale}x 每个元素都应有开关单元格");
-        }
-    }
-
-    #[test]
-    fn window_is_wider_than_tall() {
-        for sec in Section::ALL {
-            let l = layout(sec, 1.0);
-            assert!(W > l.height, "{sec:?} 窗口应横向（宽 {W} vs 高 {}）", l.height);
-        }
-    }
-
-    #[test]
-    fn rows_fit_inside_window_at_any_scale() {
-        for scale in [1.0f32, 1.25, 1.5, 2.0] {
-            let w = (W as f32 * scale) as i32;
-            for sec in Section::ALL {
-                let l = layout(sec, scale);
-                for item in &l.items {
-                    if let Item::Row(r) = item {
-                        assert!(r.rect.x + r.rect.w <= w, "{sec:?} 行超出右边界");
-                        assert!(r.rect.y + r.rect.h <= l.height, "{sec:?} 行超出下边界");
-                        assert!(r.control.x >= r.rect.x, "{:?} @{scale}x 控件区应在行内", r.id);
-                    }
-                }
-            }
-        }
-    }
 }

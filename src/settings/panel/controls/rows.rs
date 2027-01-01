@@ -33,6 +33,10 @@ pub enum RowKind {
     Select,
     /// 滑杆（issue #313）：右侧控件区内可点击 / 拖动调值（水印底色不透明度 0–100%）。
     Slider,
+    /// 分组小标题（UI 重设计）：只画一行小字，不可点、不参与命中。
+    GroupTitle,
+    /// 分段选择（UI 重设计）：一排等分按钮，选中项实底胶囊（界面缩放 6 项）。
+    Segments,
 }
 
 /// 布局项：导航项、快捷键页的子页签、或内容行。
@@ -68,6 +72,13 @@ pub struct Row {
 pub struct Layout {
     pub items: Vec<Item>,
     pub height: i32,
+    /// 分段控件的整排外框（UI 重设计：外观页的界面缩放）：每条对应一排段，
+    /// 与 `tab_bar` 同构——布局阶段算好，「谁属于哪一排」不再由绘制时临时归组。
+    pub segment_bars: Vec<SelRect>,
+    /// 内容卡片（UI 重设计）：整块内容的浅底圆角容器，在行之前画。
+    /// 快捷键页的键帽区就用它（设计稿：键帽包在一张白卡片里）；
+    /// 后续工具栏 / 保存页同样复用。
+    pub cards: Vec<SelRect>,
     /// 当前页子页签的整条分段控件外框（`None` = 当前页没有页签；快捷键页与保存页都有）。
     /// 绘制时先画这层容器，再画各项。
     pub tab_bar: Option<SelRect>,

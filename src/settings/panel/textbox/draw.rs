@@ -132,7 +132,7 @@ pub(in crate::settings::panel) fn draw(pixmap: &mut Pixmap, panel: &Panel, row: 
     };
     let x = row.control.x + pad;
     let y = row.control.y as f32 + (row.control.h as f32 - size * 1.2) / 2.0;
-    super::super::draw::draw_text(pixmap, x as f32, y, &text, size, p.text);
+    super::super::row_draw::draw_text(pixmap, x as f32, y, &text, size, p.text);
     if editing_here {
         // 光标：细竖条，随文字颜色
         let caret_x = x as f32 + caret_w;

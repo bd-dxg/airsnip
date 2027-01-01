@@ -176,6 +176,8 @@ keys!(
         VarEnv,
 
         // ── 外观页（settings.appearance.*）──
+        /// 分组小标题「主题」（UI 重设计）。
+        ThemeGroupTitle,
         ThemeFollowSystem,
         ThemeLight,
         ThemeDark,
@@ -185,8 +187,16 @@ keys!(
         Scale150,
         Scale175,
         Scale200,
+        /// 分组小标题「界面缩放」（UI 重设计）。
+        ScaleGroupTitle,
         /// 缩放倍率的短标签（诊断文本用，不带「界面缩放·」前缀）。
         ScaleAutoValue,
+        /// 外观页分段按钮的短标签（UI 重设计：一排六段平分内容区，「100%」这种纯倍率）。
+        Scale100Short,
+        Scale125Short,
+        Scale150Short,
+        Scale175Short,
+        Scale200Short,
 
         // ── 关于页（settings.about.*）──
         AboutAppName,

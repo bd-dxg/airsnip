@@ -12,7 +12,7 @@ use crate::render::text as dwrite;
 
 use super::super::Panel;
 use super::super::controls::{Item, RowId, W};
-use super::super::draw::draw_text;
+use super::super::row_draw::draw_text;
 
 /// 「变量说明」浮层的矩形：贴在按钮下方，右对齐内容区右缘，塞不下翻到上方。
 pub(super) fn help_rect(panel: &Panel) -> Option<SelRect> {

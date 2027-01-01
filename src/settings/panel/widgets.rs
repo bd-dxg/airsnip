@@ -12,7 +12,7 @@ use crate::settings::ThemeSetting;
 
 use super::Panel;
 use super::controls::{Row, RowId};
-use super::draw::draw_right_text;
+use super::row_draw::draw_right_text;
 
 /// 某个开关行当前是否为「开」。返回 `None` 表示该行不是开关。
 ///
@@ -123,10 +123,20 @@ pub(super) fn draw_readonly(pixmap: &mut Pixmap, panel: &Panel, row: &Row) {
         super::savepage::draw(pixmap, panel, row);
         return;
     }
-    let text = match row.id {
-        RowId::Widenote => K::KeyModifierNote.text(),
-        _ => "",
-    };
+    // 快捷键页的「无修饰键…」提示（UI 重设计）：设计稿把它放在卡片下方左侧，
+    // 而右侧是「全部恢复默认」按钮——两者同行左右分布。
+    // 注意：`draw_row` 已经画过 `row.label`（那两个字是「提示」，设计稿里没有），
+    // 所以这里把提示文案从内容区左缘重新画一遍**并把两字盖掉**不现实；
+    // 正确做法是让 `draw_row` 不画该行的 label（见 `row_draw::draw_row` 的豁免）。
+    if row.id == RowId::Widenote {
+        let s = panel.scale;
+        let size = 14.0 * s;
+        let x = row.rect.x as f32 + row.label_pad as f32;
+        let y = row.rect.y as f32 + (row.rect.h as f32 - size * 1.2) / 2.0;
+        super::row_draw::draw_text(pixmap, x, y, K::KeyModifierNote.text(), size, panel.palette.text_dim);
+        return;
+    }
+    let text = "";
     draw_right_text(pixmap, panel, row, text);
 }
 

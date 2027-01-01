@@ -12,7 +12,7 @@ use crate::settings::{GroupState, ToolbarGroup};
 
 use super::Panel;
 use super::controls::{Layout, RowId, Section};
-use super::draw::draw_text;
+use super::row_draw::draw_text;
 
 /// 「工具栏」页脚注（EDT-16 R7）：文件组全部隐藏时提醒快捷键仍在。
 /// 不拦全隐藏、不弹确认框 —— 只是把「隐藏 ≠ 禁用」写在用户看得到的地方。

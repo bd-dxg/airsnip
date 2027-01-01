@@ -12,7 +12,7 @@ use crate::render::text as dwrite;
 
 use super::super::Panel;
 use super::super::controls::{Item, Layout, PAD, Row, RowId, W};
-use super::super::draw::draw_text;
+use super::super::row_draw::draw_text;
 use super::select::{
     SWATCH_GAP, SWATCH_W, apply_option, draw_swatch, select_index, select_options, select_value, swatch_of,
 };

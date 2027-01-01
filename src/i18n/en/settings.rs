@@ -152,6 +152,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         VarTimestamp => "Unix milliseconds (never collides in the same second)",
         VarEnv => "Environment variable, e.g. %USERPROFILE%, %TEMP%",
 
+        ThemeGroupTitle => "Theme",
         ThemeFollowSystem => "Follow system",
         ThemeLight => "Light",
         ThemeDark => "Dark",
@@ -160,6 +161,12 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         Scale125 => "UI scale \u{b7} 125%",
         Scale150 => "UI scale \u{b7} 150%",
         Scale175 => "UI scale \u{b7} 175%",
+        ScaleGroupTitle => "UI scale",
+        Scale100Short => "100%",
+        Scale125Short => "125%",
+        Scale150Short => "150%",
+        Scale175Short => "175%",
+        Scale200Short => "200%",
         Scale200 => "UI scale \u{b7} 200%",
         ScaleAutoValue => "Auto",
 

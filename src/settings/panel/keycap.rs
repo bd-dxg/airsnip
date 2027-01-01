@@ -14,7 +14,7 @@ use crate::render::text as dwrite;
 
 use super::Panel;
 use super::controls::{KEY_ROWS, Row, RowId, spec};
-use super::draw::draw_text;
+use super::row_draw::draw_text;
 
 /// 行内命中区域：键帽区与清除按钮区分开，点击行为不同。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

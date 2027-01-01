@@ -8,9 +8,9 @@ use crate::overlay::geometry::SelRect;
 
 use super::toolbar_layout::toolbar_rows;
 use super::{
-    CELLPAD, GRID_GAP, H, Item, KEY_ROW_H, KeyGroup, KeyRowSpec, NAV_W, PAD, QR_ROW_H, ROW_H, RowId, RowKind, SaveTab,
-    Section, TabId, W, appearance_rows, general_rows, mk_key_cell, mk_row, mk_row_tall, mk_row_wide, rows_of,
-    save_tab_specs, tab_bar,
+    CELLPAD, GRID_GAP, Item, KEY_ROW_H, KeyGroup, KeyRowSpec, NAV_W, PAD, QR_ROW_H, ROW_H, RowId, RowKind, SaveTab,
+    Section, TabId, TabPlace, W, appearance_rows, general_rows, mk_key_cell, mk_row, mk_row_tall, mk_row_wide, rows_of,
+    save_tab_specs, tab_bar, tab_bar_at,
 };
 
 /// 指定分类的内容行（`group` 只影响快捷键页：画哪一组的键帽；
@@ -89,31 +89,42 @@ fn hotkey_rows(y0: i32, s: f32, group: KeyGroup, bar: &mut Option<SelRect>, item
     // 单元格左缘让出 CELLPAD，使单元格内标签与整行标签（NAV_W+PAD）对齐
     let cell_x0 = nav_w + pad - cellpad;
     // 子页签：等宽单元格拼成一条分段控件（外框由 `draw` 统一画）
+    // UI 重设计：移到右上角、与节标题同行（ADR 0069）。
+    // y 取 8（1×）而不是 0：标题文字从 12 开始、高 24（中心 24），
+    // 页签高 32 要居中于此，8 + 16 = 24。
     let specs: Vec<(TabId, &'static str)> = KeyGroup::ALL.iter().map(|g| (TabId::Key(*g), g.title())).collect();
-    let y0 = tab_bar(y0, s, &specs, bar, items);
+    tab_bar_at((8.0 * s) as i32, s, &specs, bar, items, TabPlace::TopRight);
     let rows: Vec<&KeyRowSpec> = rows_of(group).collect();
-    let cols = 2usize;
+    // 列数只在 `controls::card::KEYCAP_COLS` 一处定义（卡片高度与 cell 宽度共用）。
+    let cols = super::card::keycap_cols() as usize;
     let cell_w = (w - pad + cellpad - cell_x0 - gap * (cols as i32 - 1)) / cols as i32;
+    // 键帽行整体下移一个卡片内边距：卡片上缘 = `y0`，才能落在标题下方，
+    // 而不是上探到标题里（首版未偏移，卡片上缘 = `y0 - pad`，压住了标题）。
+    let y_start = y0 + pad;
     for (i, spec) in rows.iter().enumerate() {
         let col = (i % cols) as i32;
         let row = (i / cols) as i32;
         let x = cell_x0 + col * (cell_w + gap);
-        let y = y0 + row * row_h;
+        let y = y_start + row * row_h;
         items.push(Item::Row(mk_key_cell(spec.id, spec.label.text(), x, y, cell_w, s)));
     }
-    // 底部两行**固定锚在内容区右下角**（ADR 0041）：三组行数不同（2/3/6 行），
-    // 跟着最后一行走的话切页签时按钮与提示会上下跳。贴底部预留 `PAD` 边距，
-    // 两行都右对齐（`mk_row` 的 control 靠右）。
-    // 高度上安全：工具组 6 行最后一行底在 348，而底块从 404 起，不重叠。
-    let footer_y = (H as f32 * s) as i32 - row_h * 2 - (PAD as f32 * s) as i32;
-    items.push(Item::Row(mk_row(RowId::ResetKeys, RowKind::Button, "", footer_y, s)));
+    // 底部提示与按钮（UI 重设计）：紧跟卡片下方一行，提示在左、按钮在右。
+    // footer 的 y **不跟着本组行数走**（否则切页签上下跳）：取最高一组的排数。
+    // 卡片底 = 首行顶 + 排数*行高 + 卡片内边距（`CARD_PAD`，不是 `PAD`）
+    // 卡片高度按**本组实际排数**算（设计稿：截图组 2 行卡片就只高两行）；
+    // 切页签时卡片高度变化是预期的，不取最高组。
+    let max_lines = super::card::keycap_lines(rows.len());
+    let card_pad = (super::card::CARD_PAD as f32 * s) as i32;
+    let card_bottom = y_start + max_lines * row_h + card_pad;
+    let footer_y = card_bottom + (8.0 * s) as i32;
     items.push(Item::Row(mk_row(
         RowId::Widenote,
         RowKind::Readonly,
         K::KeyHintLabel.text(),
-        footer_y + row_h,
+        footer_y,
         s,
     )));
+    items.push(Item::Row(mk_row(RowId::ResetKeys, RowKind::Button, "", footer_y, s)));
 }
 
 /// 「保存」页（OUT-2 / ADR 0041）：快速保存设置。
