@@ -10,7 +10,7 @@
 
 use crate::overlay::geometry::SelRect;
 
-use super::{Item, RowKind};
+use super::{Item, KEY_ROW_H, NAV_W, PAD, RowKind, Section, W};
 
 /// 卡片的内边距（1× 逻辑像素）：行区到卡片边缘的留白。
 pub const CARD_PAD: i32 = 10;
@@ -61,6 +61,84 @@ pub fn keycap_card(items: &[Item], s: f32, left: i32, width: i32, lines: i32, ro
     })
 }
 
+/// 单列卡片页（通用页，UI 重设计）的卡片与卡片内行间分隔线：
+/// 把竖向相邻（下一行顶 == 上一行底）且同宽的行归成一张卡片，分组标题打断归组；
+/// 卡片几何直接用行自己的 `rect`（行宽 = 内容区宽 = 卡片宽）。
+///
+/// 返回 `(cards, dividers)`：分隔线画在相邻行的交界上（每张卡片的首行之前不画）。
+pub(super) fn list_cards(items: &[Item], s: f32) -> (Vec<SelRect>, Vec<SelRect>) {
+    let line_h = (s.round() as i32).max(1);
+    let mut cards: Vec<SelRect> = Vec::new();
+    let mut dividers: Vec<SelRect> = Vec::new();
+    let mut prev_bottom: Option<i32> = None;
+    for item in items {
+        // 非行项（导航 / 页签）也打断相邻归组：不能假设输入里只夹着分组标题
+        let Item::Row(r) = item else {
+            prev_bottom = None;
+            continue;
+        };
+        if r.kind == RowKind::GroupTitle {
+            prev_bottom = None;
+            continue;
+        }
+        if r.rect.w <= 0 || r.rect.h <= 0 {
+            prev_bottom = None;
+            continue;
+        }
+        let top = r.rect.y;
+        let bottom = top + r.rect.h;
+        let joined = prev_bottom == Some(top) && cards.last().is_some_and(|c| c.x == r.rect.x && c.w == r.rect.w);
+        if joined {
+            if let Some(card) = cards.last_mut() {
+                card.h = bottom - card.y;
+            }
+            dividers.push(SelRect {
+                x: r.rect.x,
+                y: top,
+                w: r.rect.w,
+                h: line_h,
+            });
+        } else {
+            cards.push(SelRect {
+                x: r.rect.x,
+                y: top,
+                w: r.rect.w,
+                h: r.rect.h,
+            });
+        }
+        prev_bottom = Some(bottom);
+    }
+    (cards, dividers)
+}
+
+/// 当前页的内容卡片与卡片内行间分隔线（UI 重设计）。
+///
+/// 通用页是单列卡片（分组标题打断：每组一张卡，行相邻归并）；
+/// 快捷键页是键帽区一张白卡；其余页没有卡片。
+pub(super) fn cards_of(section: Section, items: &[Item], s: f32) -> (Vec<SelRect>, Vec<SelRect>) {
+    if section == Section::General {
+        return list_cards(items, s);
+    }
+    if section != Section::Hotkeys {
+        return (Vec::new(), Vec::new());
+    }
+    let nav_w = (NAV_W as f32 * s) as i32;
+    let pad = (PAD as f32 * s) as i32;
+    let w = (W as f32 * s) as i32;
+    let row_h = (KEY_ROW_H as f32 * s) as i32;
+    // 卡片高度按**本组实际排数**算：设计稿里卡片高度随各组行数变
+    // （截图组 2 行、工具组 6 行），不再取最高组。
+    let key_rows = items
+        .iter()
+        .filter(|it| matches!(it, Item::Row(r) if r.kind == RowKind::KeyCap))
+        .count();
+    let lines = keycap_lines(key_rows);
+    let card = keycap_card(items, s, nav_w + pad, w - pad - (nav_w + pad), lines, row_h)
+        .into_iter()
+        .collect();
+    (card, Vec::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,11 +184,42 @@ mod tests {
         }
     }
 
-    /// 其它页面目前没有卡片（设计稿里只有快捷键页先落地）。
+    /// 通用页（UI 重设计）：两个分组各一张卡片 + 底部日志/配置路径一张卡片，共 3 张；
+    /// 其余页面（快捷键之外）没有卡片。
     #[test]
-    fn other_pages_have_no_card_yet() {
+    fn general_page_has_three_cards_and_others_none() {
+        let l = crate::settings::panel::controls::layout(Section::General, 1.0);
+        assert_eq!(l.cards.len(), 3, "通用页应有 3 张卡片（分组1 / 分组2 / 底部）");
+        for pair in l.cards.windows(2) {
+            assert!(
+                pair[0].y + pair[0].h < pair[1].y,
+                "卡片应竖向排开且不重叠：{:?} vs {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+        // 3 张卡片包 3 + 6 + 2 行，行间分隔线 = 2 + 5 + 1 = 8 条
+        assert_eq!(l.dividers.len(), 8, "通用页应有 8 条行间分隔线");
+        // 卡片应精确包住自己的行：每个非标题行都落在某张卡片内（卡片上下缘 = 行包络）
+        let rows: Vec<SelRect> = l
+            .items
+            .iter()
+            .filter_map(|it| match it {
+                Item::Row(r) if r.kind != RowKind::GroupTitle => Some(r.rect),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rows.len(), 11, "通用页应有 11 个内容行");
+        for r in &rows {
+            assert!(
+                l.cards
+                    .iter()
+                    .any(|c| c.x <= r.x && c.y <= r.y && r.x + r.w <= c.x + c.w && r.y + r.h <= c.y + c.h),
+                "行 {r:?} 未被任何卡片包住"
+            );
+        }
         for sec in Section::ALL {
-            if sec == Section::Hotkeys {
+            if matches!(sec, Section::Hotkeys | Section::General) {
                 continue;
             }
             let l = crate::settings::panel::controls::layout(sec, 1.0);

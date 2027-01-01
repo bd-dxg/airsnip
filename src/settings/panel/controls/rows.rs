@@ -77,8 +77,11 @@ pub struct Layout {
     pub segment_bars: Vec<SelRect>,
     /// 内容卡片（UI 重设计）：整块内容的浅底圆角容器，在行之前画。
     /// 快捷键页的键帽区就用它（设计稿：键帽包在一张白卡片里）；
-    /// 后续工具栏 / 保存页同样复用。
+    /// 通用页的每个分组一张卡（`card::list_cards`）。
     pub cards: Vec<SelRect>,
+    /// 卡片内的行间分隔线（UI 重设计：通用页卡片里的相邻行之间画一条浅线），
+    /// 与 `cards` 同源，布局阶段算好。其它页为空。
+    pub dividers: Vec<SelRect>,
     /// 当前页子页签的整条分段控件外框（`None` = 当前页没有页签；快捷键页与保存页都有）。
     /// 绘制时先画这层容器，再画各项。
     pub tab_bar: Option<SelRect>,

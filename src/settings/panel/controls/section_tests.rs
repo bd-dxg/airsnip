@@ -16,16 +16,18 @@ mod tests {
                 .collect();
             let expected = match sec {
                 Section::General => vec![
-                    // 8 个开关集中在网格里，语言 / 日志按钮 / 配置路径三行整行排在网格之后（ADR 0068）
+                    // UI 重设计：两个分组标题 + 单列卡片（启动与操作 / 截图行为 / 底部日志与配置路径）
+                    RowId::TitleGeneralStartup,
                     RowId::Autostart,
                     RowId::ConfirmCancel,
-                    RowId::PinPosCenter,
-                    RowId::DoubleClick,
+                    RowId::Lang,
+                    RowId::TitleGeneralCapture,
                     RowId::WindowSnap,
                     RowId::ControlSnap,
-                    RowId::KeyHints,
                     RowId::ColorPicker,
-                    RowId::Lang,
+                    RowId::KeyHints,
+                    RowId::DoubleClick,
+                    RowId::PinPosCenter,
                     RowId::OpenLogFolder,
                     RowId::ConfigPath,
                 ],

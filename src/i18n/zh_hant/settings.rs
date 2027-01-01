@@ -17,6 +17,8 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         NavAppearance => "外觀",
         NavAbout => "關於",
 
+        GeneralStartupGroup => "啟動與操作",
+        GeneralCaptureGroup => "截圖行為",
         GeneralAutostart => "開機自動啟動",
         GeneralConfirmCancel => "連按兩次 Esc / 右鍵離開",
         GeneralLanguage => "語言",

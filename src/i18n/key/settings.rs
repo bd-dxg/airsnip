@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! 设置面板文案键（`settings.*`，131 条）。
+//! 设置面板文案键（`settings.*`，133 条）。
 
 keys!(
     SettingsKey,
@@ -13,6 +13,10 @@ keys!(
         NavAbout,
 
         // ── 通用页（settings.general.*）──
+        /// 分组小标题「启动与操作」（UI 重设计）。
+        GeneralStartupGroup,
+        /// 分组小标题「截图行为」（UI 重设计）。
+        GeneralCaptureGroup,
         GeneralAutostart,
         GeneralConfirmCancel,
         GeneralLanguage,
