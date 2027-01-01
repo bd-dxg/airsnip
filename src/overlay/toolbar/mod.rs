@@ -263,7 +263,7 @@ pub(super) fn slider_value_w(ui: Ui) -> i32 {
 }
 
 /// 工具 → 图标（`draw` 与工具栏页共用一份映射）。
-pub(super) fn tool_icon(tool: Tool) -> crate::render::icon::Icon {
+pub(crate) fn tool_icon(tool: Tool) -> crate::render::icon::Icon {
     use crate::render::icon::Icon;
     match tool {
         Tool::Rect => Icon::Rect,

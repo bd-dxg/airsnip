@@ -1,26 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! 「工具栏」页专用绘制（EDT-16，issue #143）：组头三态勾选框与页脚提示。
-//! 从 `draw` 拆出，保证单文件不超过 300 行。
+//! 「工具栏」页专用绘制（EDT-16 / UI 重设计 / ADR 0069）：顶部预览条、图标按钮、
+//! 组头三态勾选框与页脚提示。图形绘制（图标 / 色块）在 `toolbar_glyph`。
 
-use tiny_skia::{Pixmap, Transform};
+use tiny_skia::{Pixmap, Stroke, Transform};
 
 use crate::i18n::SettingsKey as K;
 use crate::overlay::geometry::SelRect;
 use crate::overlay::shape::{paint_of, rounded_rect, rounded_rect_outline};
 use crate::render::text as dwrite;
-use crate::settings::{GroupState, ToolbarGroup};
+use crate::settings::{GroupState, ToolbarSlot};
 
 use super::Panel;
-use super::controls::{Layout, RowId, Section};
+use super::controls::{Layout, Row, RowId, Section};
 use super::row_draw::draw_text;
+use super::toolbar_glyph::draw_slot_glyph;
 
-/// 「工具栏」页脚注（EDT-16 R7）：文件组全部隐藏时提醒快捷键仍在。
-/// 不拦全隐藏、不弹确认框 —— 只是把「隐藏 ≠ 禁用」写在用户看得到的地方。
+/// 「工具栏」页脚注（EDT-16 R7 / UI 重设计）：常显提醒「隐藏 ≠ 禁用」。
 pub(super) fn draw_hint(pixmap: &mut Pixmap, panel: &Panel, layout: &Layout) {
     if panel.section != Section::Toolbar {
-        return;
-    }
-    if panel.config.toolbar.group_state(ToolbarGroup::File) != GroupState::None {
         return;
     }
     let s = panel.scale;
@@ -30,43 +27,34 @@ pub(super) fn draw_hint(pixmap: &mut Pixmap, panel: &Panel, layout: &Layout) {
 }
 
 /// 页脚提示的基线 y：贴着页面底部内边距放（不随内容行数增长）。
-/// 「工具栏」页当前内容 446 / 固定高 520，空出 74px；**加行时先跑
-/// `hint_sits_below_last_row`**，别等到提示静默压住最后一排开关。
+/// 加行时先跑 `hint_sits_below_last_row`——提示会静默压住最后一排按钮。
 fn hint_y(layout: &Layout, s: f32) -> f32 {
     layout.height as f32 - 26.0 * s
 }
 
-/// 组头（EDT-16）：组名（小一号的次要色）+ 右侧三态勾选框。
+/// 组头（EDT-16 / UI 重设计）：左侧三态勾选框 + 紧跟右侧的组名。
 /// 勾选框表达「全显 / 部分可见 / 全隐」，整行可点（点一下就批量切换）。
-pub(super) fn draw_group(pixmap: &mut Pixmap, panel: &Panel, row: &super::controls::Row, hovered: bool) {
+pub(super) fn draw_group(pixmap: &mut Pixmap, panel: &Panel, row: &Row, hovered: bool) {
     let p = panel.palette;
     let s = panel.scale;
     let RowId::ToolbarGroup(group) = row.id else {
         return;
     };
     let state = panel.config.toolbar.group_state(group);
-    // 组名是分节标签，不是可调项：小一号字 + 次要色
-    let size = 14.0 * s;
-    let ly = row.rect.y as f32 + (row.rect.h as f32 - size * 1.2) / 2.0;
-    draw_text(
-        pixmap,
-        row.rect.x as f32 + row.label_pad as f32,
-        ly,
-        row.label,
-        size,
-        p.text_dim,
-    );
-
+    let size = 15.0 * s;
     let d = (16.0 * s) as i32;
-    // 勾选框紧跟组名（而不是靠到行右缘）：离标题 400px 远的话看不出它管的是这一组
-    let (title_w, _) = dwrite::measure(row.label, &dwrite::FontSpec::new(size));
+    // 设计稿：勾选框在组名左侧（文字从勾选框右侧 8px 开始）
     let box_rect = SelRect {
-        x: row.rect.x + row.label_pad + title_w as i32 + (10.0 * s) as i32,
+        x: row.rect.x + row.label_pad,
         y: row.rect.y + (row.rect.h - d) / 2,
         w: d,
         h: d,
     };
-    let radius = 4.0 * s;
+    let lx = box_rect.x + d + (8.0 * s) as i32;
+    let ly = row.rect.y as f32 + (row.rect.h as f32 - size * 1.2) / 2.0;
+    draw_text(pixmap, lx as f32, ly, row.label, size, p.text);
+
+    let radius = (4.0 * s) as f32;
     if state == GroupState::None {
         // 全隐：只留边框（悬停时边框提亮，提示可点）
         rounded_rect_outline(pixmap, box_rect, radius, if hovered { p.text } else { p.text_dim });
@@ -93,7 +81,7 @@ pub(super) fn draw_group(pixmap: &mut Pixmap, panel: &Panel, row: &super::contro
     pb.line_to(x0 + f * 0.44, y0 + f * 0.70);
     pb.line_to(x0 + f * 0.76, y0 + f * 0.32);
     if let Some(path) = pb.finish() {
-        let stroke = tiny_skia::Stroke {
+        let stroke = Stroke {
             width: (2.0 * s).max(1.0),
             line_cap: tiny_skia::LineCap::Round,
             line_join: tiny_skia::LineJoin::Round,
@@ -103,14 +91,103 @@ pub(super) fn draw_group(pixmap: &mut Pixmap, panel: &Panel, row: &super::contro
     }
 }
 
+/// 一枚工具栏元素按钮（UI 重设计）：上方图标 / 色块、下方文字，整枚按钮即命中区。
+/// 可见 = 浅蓝底（`accent_tint`）+ 强调色描边/文字/图标；隐藏 = 白底 + 常规描边 + 次要色（仍可点回来）。
+pub(super) fn draw_slot(pixmap: &mut Pixmap, panel: &Panel, row: &Row, hovered: bool) {
+    let p = panel.palette;
+    let s = panel.scale;
+    let visible = super::widgets::toggle_on(panel, row.id).unwrap_or(true);
+    let btn = row.rect;
+    let radius = (8.0 * s) as f32;
+    let border = if visible { p.accent } else { p.border };
+    // 常态底色：可见浅蓝、隐藏白（设计稿实测 #E8F1FD / #FFFFFF）；悬停再叠一层 accent_soft。
+    // 描边放最后画（1px，与面板其它卡片描边同口径）：先描边再叠半透明层会把描边洗淡。
+    let fill = if visible { p.accent_tint } else { p.card };
+    rounded_rect(pixmap, btn, radius, fill, None);
+    if hovered {
+        rounded_rect(pixmap, btn, radius, p.accent_soft, None);
+    }
+    if let Some(path) = crate::overlay::shape::rounded_path(btn, radius) {
+        let stroke = Stroke {
+            width: 1.0,
+            ..Default::default()
+        };
+        pixmap.stroke_path(&path, &paint_of(border), &stroke, Transform::identity(), None);
+    }
+    let RowId::Toolbar(slot) = row.id else {
+        return;
+    };
+    let ink = if visible { p.accent } else { p.text_dim };
+    let icon_size = 20.0 * s;
+    let cx = btn.x as f32 + btn.w as f32 / 2.0;
+    let cy = btn.y as f32 + btn.h as f32 * 0.30;
+    draw_slot_glyph(pixmap, slot, cx, cy, icon_size * 0.42, icon_size, ink, p.swatch_border);
+    // 文字在图标下方居中
+    let size = 15.0 * s;
+    let (tw, _) = dwrite::measure(row.label, &dwrite::FontSpec::new(size));
+    let tx = btn.x as f32 + (btn.w as f32 - tw) / 2.0;
+    let ty = btn.y as f32 + btn.h as f32 - size * 1.2 - 4.0 * s;
+    draw_text(pixmap, tx, ty, row.label, size, ink);
+}
+
+/// 顶部预览条（UI 重设计）：左侧「预览」标签，右侧按工具栏顺序画当前可见项的迷你图标。
+/// 隐藏的项不画 —— 用户改一下隐藏状态，这里立刻少一个图标。
+pub(super) fn draw_preview(pixmap: &mut Pixmap, panel: &Panel, row: &Row) {
+    let p = panel.palette;
+    let s = panel.scale;
+    let card = row.rect;
+    rounded_rect(pixmap, card, (10.0 * s) as f32, p.card, Some(p.border));
+    let size = 15.0 * s;
+    let pad = (12.0 * s) as i32;
+    let label = K::ToolbarPreview.text();
+    draw_text(
+        pixmap,
+        (card.x + pad) as f32,
+        card.y as f32 + (card.h as f32 - size * 1.2) / 2.0,
+        label,
+        size,
+        p.text_dim,
+    );
+    let (label_w, _) = dwrite::measure(label, &dwrite::FontSpec::new(size));
+    let icon_size = 18.0 * s;
+    let gap = (4.0 * s) as i32;
+    let cy = card.y as f32 + card.h as f32 / 2.0;
+    let min_x = card.x + pad + label_w as i32 + (8.0 * s) as i32;
+    let mut right = card.x + card.w - pad;
+    for slot in ToolbarSlot::all()
+        .filter(|s| panel.config.toolbar.visible(*s))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+    {
+        let w = icon_size as i32;
+        if right - w < min_x {
+            break;
+        }
+        right -= w;
+        let cx = right as f32 + icon_size / 2.0;
+        draw_slot_glyph(
+            pixmap,
+            slot,
+            cx,
+            cy,
+            icon_size * 0.42,
+            icon_size,
+            p.text,
+            p.swatch_border,
+        );
+        right -= gap;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::controls::{self, Item};
     use super::*;
 
     /// 页脚提示必须落在「工具栏」页最后一行之下。
-    /// 这一页没有滚动条（高度固定 520），将来加行时若把内容顶到页脚位置，
-    /// 提示会静默压住最后一排开关 —— 这条测试就是那个「静默错误的报警器」。
+    /// 这一页没有滚动条（高度固定 552），加行时若把内容顶到页脚位置，
+    /// 提示会静默压住最后一排按钮 —— 这条测试就是那个「静默错误的报警器」。
     #[test]
     fn hint_sits_below_last_row() {
         for s in [1.0f32, 1.5, 2.0] {

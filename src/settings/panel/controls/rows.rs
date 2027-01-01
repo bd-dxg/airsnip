@@ -35,6 +35,8 @@ pub enum RowKind {
     Slider,
     /// 分组小标题（UI 重设计）：只画一行小字，不可点、不参与命中。
     GroupTitle,
+    /// 工具栏页顶部「预览」条（UI 重设计）：纯展示，不可点、不参与命中。
+    ToolbarPreview,
     /// 分段选择（UI 重设计）：一排等分按钮，选中项实底胶囊（界面缩放 6 项）。
     Segments,
 }

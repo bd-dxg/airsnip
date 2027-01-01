@@ -119,3 +119,20 @@ ADR 0068 刚把通用页 / 外观页改成多列网格，其「不新增分组�
   只剩 `content_span` 移到 `layout`；`mk_cell` 与工具栏页的列数计算不动。
 - `controls/grid_pages.rs` 只剩外观页布局，更名为 `controls/appearance_page.rs`；
   通用页的行几何在 `controls/list_page.rs`。
+
+## 补充：工具栏页落地（UI 重设计）
+
+- 设计稿 `2-工具栏.png`：顶部预览条（左侧「预览」、右侧当前可见项的迷你图标）+ 五组
+  「组头复选框在左 + 图标按钮网格（上图下文、方形、整枚可点）」，页脚提示常显。
+- 新增 `RowKind::ToolbarPreview`（纯展示，命中直接返回 `None`）；工具栏元素行仍为
+  `RowKind::Toggle`（点击分发不变），绘制由 `toolbar_page::draw_slot` 特判。
+  可见 = 强调色描边 + 正文色，隐藏 = 常规描边 + 次要色。
+- 新常量 `TOOLBAR_PREVIEW_H=40` / `TOOLBAR_BTN_H=48` / `TOOLBAR_BTN_GAP=8` /
+  `TOOLBAR_GROUP_GAP=4`；列数按量宽自适应，上限 `ToolbarGroup::MAX_COLUMNS` 5 → 6。
+- 删除多列开关格遗留：`mk_cell` / `cell_label_w` / `CELL_PAD` / `CELL_GAP`。
+- 页脚提示改为常显，文案改为「隐藏复制、保存按钮后，Enter 仍可复制，Ctrl+S 仍可保存」
+  （四语同步）。
+- 新增 `toolbar_glyph` 模块（元素图标与色块绘制），`toolbar_page` 保持 ≤300 行；
+  `overlay::toolbar::tool_icon` 改为 `pub(crate)` 供设置面板复用。
+- 新增 `Palette::card`（浅色纯白 / 深色比 `bg` 略亮）：图标按钮与预览条常态就有卡片底色，
+  悬停再叠一层 `accent_soft`（设计稿不是只能悬停才显底色）。

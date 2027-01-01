@@ -26,6 +26,8 @@ mod sections;
 mod segment;
 mod tabs;
 mod toolbar_layout;
+#[cfg(test)]
+mod toolbar_tests;
 use appearance_page::*;
 pub use keyrows::*;
 pub use keys::*;
@@ -37,10 +39,8 @@ pub use tabs::*;
 
 /// 窗口内容总宽（横向桌面窗口，宽高比约 1.52，issue #325）。
 pub const W: i32 = 840;
-/// 窗口内容总高：固定值，避免切换分类时窗口上下跳动。
-/// 最高的分类是「关于」：内容高 516（含微信赞赏码块 200）+ 底部退款提示条 24
-/// （`footer`，仅关于页绘制）+ 底部内边距 8，故取 552。
-/// 提示条出现前是 520（各页最高为「工具栏」的 482），关于页那时只剩 4px 余量。
+/// 窗口内容总高：固定值，避免切换分类时窗口上下跳动。最高的分类是「关于」（内容高 516 +
+/// 底部退款提示条 24 + 内边距 8），故取 552；提示条出现前是 520。
 pub const H: i32 = 552;
 /// 关于页底部退款提示条的高度（含上方分隔线）；窗口底部另留 8px 内边距。
 pub const FOOTER_H: i32 = 24;
@@ -56,8 +56,7 @@ pub const CONTENT_HEADER_H: i32 = 40;
 pub const ROW_H: i32 = 46;
 /// 整行右侧控件区的宽度（标准行与单列卡片行共用）；标签区不越过它。
 pub const CONTROL_W: i32 = 260;
-/// 单列卡片页（通用页，UI 重设计）的行高：设计稿是 38，比多列网格的 `ROW_H` 矮，
-/// 两组卡片 + 底部卡片才装得进固定的 552 窗口高。
+/// 单列卡片页（通用页）行高：设计稿 38，比 `ROW_H` 矮才能整页放进固定 552 高。
 pub const LIST_ROW_H: i32 = 38;
 /// 单列卡片页的水平内边距：卡片内标签左、控件右到卡片边缘的留白（设计稿约 15～16）。
 pub const LIST_PAD: i32 = 16;
@@ -65,7 +64,7 @@ pub const LIST_PAD: i32 = 16;
 pub const LIST_GROUP_GAP: i32 = 12;
 /// 单列卡片页的卡片间距：同组卡片底到下一张卡片顶（如截图行为卡片与底部日志卡片）。
 pub const LIST_CARD_GAP: i32 = 10;
-/// 两列排布时的列间距（快捷键页与「工具栏」页，见 `layout`）。
+/// 外观页主题卡片 / 分段按钮的列间距。
 pub const GRID_GAP: i32 = 8;
 /// 单元格内容的水平内边距（多列排布：单元格比整行窄，内边距略小）。
 pub const CELLPAD: i32 = 16;
@@ -74,14 +73,15 @@ pub const HOVER_PAD: i32 = 8;
 /// 支持项目行高度（文案 + 赞赏码，高于标准行）。
 pub const QR_ROW_H: i32 = 200;
 /// 「工具栏」页的组头行高度（比标准行矮，五组标题不占太多竖向空间）。
-/// ADR 0036 从 26 收到 24：工具组多了一个「移动」按钮（ 11 个 / 5 列 = 3 行），
-/// 页脚提示与最后一排开关之间的呼吸空间只剩 2px，靠这 10px 补回。
 pub const GROUP_H: i32 = 24;
-/// 「工具栏」页单元格的水平内边距（多列布局，比整行小）。
-pub const CELL_PAD: i32 = 6;
-/// 多列单元格内标签与控件（开关 / 单选圈）的间距（issue #325 反馈）：控件紧跟标签右侧，
-/// 不再贴到格子右缘——加宽后格子变宽，贴右缘会让控件离右邻标签更近、分不清归属。
-pub const CELL_GAP: i32 = 10;
+/// 「工具栏」页顶部预览条高度（UI 重设计，设计稿约 40 逻辑像素）。
+pub const TOOLBAR_PREVIEW_H: i32 = 40;
+/// 「工具栏」页图标按钮高度（UI 重设计，设计稿约 48 逻辑像素：上图下文）。
+pub const TOOLBAR_BTN_H: i32 = 48;
+/// 「工具栏」页按钮之间的水平间距。
+pub const TOOLBAR_BTN_GAP: i32 = 8;
+/// 「工具栏」页预览条 / 各分组之间的竖向间距。
+pub const TOOLBAR_GROUP_GAP: i32 = 4;
 /// 开关胶囊宽度（绘制与命中共用，避免两处各写一份）。
 pub const TOGGLE_W: i32 = 36;
 /// 快捷键行右侧清除按钮边长（与键帽同高，视觉上齐平）。
@@ -291,6 +291,8 @@ pub enum RowId {
     WaterBgAlpha,
     /// 占位符提示行（只读）。
     WaterHint,
+    /// 工具栏页顶部「预览」条（UI 重设计，ADR 0069）：纯展示，不参与命中。
+    ToolbarPreview,
     /// 工具栏元素显隐开关（EDT-16）：一个元素一行（多列排布）。
     Toolbar(ToolbarSlot),
     /// 工具栏组头（EDT-16）：整组全显 / 全隐，部分可见时半选。

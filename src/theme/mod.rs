@@ -23,6 +23,9 @@ pub enum Theme {
 pub struct Palette {
     /// 面板/工具栏背景。
     pub bg: [u8; 4],
+    /// 卡片 / 图标按钮底色（比面板底稍亮，常态下就能看出块面）。
+    /// 当前用于工具栏页的图标按钮与预览条。
+    pub card: [u8; 4],
     /// 外边框。
     pub border: [u8; 4],
     /// 图标与文字主色。
@@ -35,6 +38,8 @@ pub struct Palette {
     pub accent: [u8; 4],
     /// 强调色软底色（激活按钮背景）。
     pub accent_soft: [u8; 4],
+    /// 可见状态按钮的浅蓝底（设计稿 #E8F1FD）：可见按钮 = 浅蓝底 + 强调色描边/文字。
+    pub accent_tint: [u8; 4],
     /// 色块描边。
     pub swatch_border: [u8; 4],
     /// 荧光笔工具按钮的图标色（RGB + 未激活时的 alpha）。
@@ -55,12 +60,15 @@ pub struct Palette {
 /// 深色配色（覆盖层工具栏现行风格）。
 pub const DARK: Palette = Palette {
     bg: [32, 32, 32, 240],
+    card: [48, 48, 48, 255],
     border: [255, 255, 255, 60],
     icon: [255, 255, 255, 235],
     icon_dim: [255, 255, 255, 70],
     divider: [255, 255, 255, 40],
     accent: [26, 115, 232, 255],
     accent_soft: [26, 115, 232, 90],
+    // 深色下浅蓝底：蓝 + 深灰底混出 #2A3F5C 左右，保证蓝字读得出来（不能用低 alpha 叠在 bg 上）
+    accent_tint: [42, 63, 92, 255],
     swatch_border: [0, 0, 0, 120],
     // 深色工具栏上用荧光黄最贴近高亮效果
     highlight_ink: [255, 230, 0, 160],
@@ -74,12 +82,14 @@ pub const DARK: Palette = Palette {
 /// 浅色配色（白色底、深色字）。
 pub const LIGHT: Palette = Palette {
     bg: [248, 248, 248, 246],
+    card: [255, 255, 255, 255],
     border: [0, 0, 0, 45],
     icon: [40, 40, 40, 235],
     icon_dim: [40, 40, 40, 65],
     divider: [0, 0, 0, 25],
     accent: [26, 115, 232, 255],
     accent_soft: [26, 115, 232, 40],
+    accent_tint: [232, 241, 253, 255],
     swatch_border: [0, 0, 0, 60],
     // 浅底上用暗金：纯荧光黄（#FFE600）在 #F8F8F8 上对比度不足，看不清
     highlight_ink: [166, 124, 0, 220],
