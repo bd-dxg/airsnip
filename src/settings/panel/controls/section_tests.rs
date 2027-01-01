@@ -32,8 +32,9 @@ mod tests {
                 Section::Hotkeys => {
                     // 子页签当前组（默认「截图」）的键帽 + 底部两行
                     let mut want: Vec<RowId> = rows_of(KeyGroup::Capture).map(|s| s.id).collect();
-                    want.push(RowId::ResetKeys);
+                    // UI 重设计：底部提示在左、按钮在右同一行，行顺序是提示在前
                     want.push(RowId::Widenote);
+                    want.push(RowId::ResetKeys);
                     want
                 }
                 Section::Save => vec![

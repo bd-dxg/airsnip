@@ -22,16 +22,16 @@ pub(super) fn render(pixmap: &mut Pixmap, panel: &Panel, layout: &Layout) {
     // 快捷键页子页签的容器（ADR 0041）：**必须先于** `Tab` 项画，否则这层不透明的
     // 底会把页签文字盖掉（曾经就错在这里：标签看不见）。
     if let Some(bar) = layout.tab_bar {
-        rounded_rect(
-            pixmap,
-            bar,
-            (8.0 * panel.scale) as f32,
-            [p.bg[0], p.bg[1], p.bg[2], 255],
-            Some(p.border),
-        );
+        // UI 重设计：页签轨道用 `row_hover`（浅灰底）——设计稿里选中胶囊是白色的，
+        // 轨道必须比面板底色略深才衬得出来（原用 `bg` 与面板同色，看不到轨道）。
+        rounded_rect(pixmap, bar, (8.0 * panel.scale) as f32, p.row_hover, None);
     }
     let mut nav_idx = 0usize;
     let mut row_idx = 0usize;
+    // 内容卡片（UI 重设计）：行的浅底圆角容器，必须先于行绘制。
+    for card in &layout.cards {
+        super::card_draw::draw_card(pixmap, panel, *card);
+    }
     // 分段控件（UI 重设计：界面缩放）的整排容器必须先于各段绘制，
     // 否则不透明的底会把选中段的胶囊盖掉（同 `tab_bar` 的坑）。
     // 外框在布局阶段已算好（`Layout::segment_bars`），这里直接画。
@@ -139,7 +139,9 @@ fn draw_tab(pixmap: &mut Pixmap, panel: &Panel, tab: &super::controls::Tab) {
         h: tab.rect.h - inset * 2,
     };
     if selected {
-        rounded_rect(pixmap, pill, (6.0 * s) as f32, p.accent_soft, Some(p.accent));
+        // UI 重设计：选中态改用「白胶囊 + 浅灰描边 + 深色字」（设计稿的标签页样式），
+        // 不再用强调色胶囊——标签页是导航不是选项，不宜抢注意力。
+        rounded_rect(pixmap, pill, (6.0 * s) as f32, [255, 255, 255, 255], Some(p.border));
     } else if hovered {
         rounded_rect(pixmap, pill, (6.0 * s) as f32, p.row_hover, None);
     }
@@ -149,7 +151,7 @@ fn draw_tab(pixmap: &mut Pixmap, panel: &Panel, tab: &super::controls::Tab) {
     let x = tab.rect.x as f32 + (tab.rect.w as f32 - tw) / 2.0;
     let y = tab.rect.y as f32 + (tab.rect.h as f32 - size * 1.2) / 2.0;
     let color = if selected {
-        p.accent
+        p.text
     } else if hovered {
         p.text
     } else {

@@ -55,6 +55,16 @@ pub fn save_tab_specs() -> Vec<(TabId, &'static str)> {
     SaveTab::ALL.iter().map(|t| (TabId::Save(*t), t.title())).collect()
 }
 
+/// 子页签位置（UI 重设计）：快捷键页的页签在右上角与节标题同行，
+/// 保存页的仍在内容区左上。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TabPlace {
+    /// 内容区左上（旧版位置）：紧跟节标题下方。
+    TopLeft,
+    /// 右上角、与节标题同行（UI 重设计：快捷键页）。
+    TopRight,
+}
+
 /// 子页签分段控件（快捷键页 / 保存页共用几何）：返回页签行下缘的 y。
 /// `specs` 给出每个页签的归属与标题，宽度按最长文字自适应。
 pub fn tab_bar(
@@ -63,6 +73,19 @@ pub fn tab_bar(
     specs: &[(TabId, &'static str)],
     bar: &mut Option<SelRect>,
     items: &mut Vec<Item>,
+) -> i32 {
+    tab_bar_at(y0, s, specs, bar, items, TabPlace::TopLeft)
+}
+
+/// 带位置选择的 `tab_bar`：`TopRight` 时靠内容区右缘、且 `y` 就是 `y0`
+/// （调用方传节标题行的 y，让它与标题同行）。
+pub fn tab_bar_at(
+    y0: i32,
+    s: f32,
+    specs: &[(TabId, &'static str)],
+    bar: &mut Option<SelRect>,
+    items: &mut Vec<Item>,
+    place: TabPlace,
 ) -> i32 {
     let nav_w = (NAV_W as f32 * s) as i32;
     let pad = (PAD as f32 * s) as i32;
@@ -76,11 +99,17 @@ pub fn tab_bar(
         max_text = max_text.max(crate::render::text::measure(title, &spec).0);
     }
     let tab_w = max_text as i32 + tab_pad * 2;
+    let total_w = tab_w * specs.len() as i32;
+    // 右上角：靠内容区右缘（右边界 = 面板宽 - PAD）
+    let x0 = match place {
+        TabPlace::TopLeft => cell_x0,
+        TabPlace::TopRight => (crate::settings::panel::controls::W as f32 * s) as i32 - pad - total_w + cellpad,
+    };
     for (i, (id, _)) in specs.iter().enumerate() {
         items.push(Item::Tab(Tab {
             id: *id,
             rect: SelRect {
-                x: cell_x0 + i as i32 * tab_w,
+                x: x0 + i as i32 * tab_w,
                 y: y0,
                 w: tab_w,
                 h: tab_h,
@@ -88,9 +117,9 @@ pub fn tab_bar(
         }));
     }
     *bar = Some(SelRect {
-        x: cell_x0,
+        x: x0,
         y: y0,
-        w: tab_w * specs.len() as i32,
+        w: total_w,
         h: tab_h,
     });
     y0 + tab_h

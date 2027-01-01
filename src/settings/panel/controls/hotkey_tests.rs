@@ -165,12 +165,15 @@ mod tests {
         }
     }
 
-    /// 底部两行（全部恢复默认 / 提示）**固定在右下角**（ADR 0041）：
-    /// 三组行数不同（2/3/6 行），但两行的 y 必须完全一致——否则切页签时会上下跳。
+    /// 底部提示与按钮（UI 重设计）：**同行左右分布**（提示在左、按钮在右），
+    /// 紧跟在卡片下方。
+    ///
+    /// 与旧版不同：旧版两行叠着贴窗口右下角、且要求三组切页签不跳（ADR 0041）；
+    /// 新设计稿里卡片高度随各组行数变（截图组 2 行、工具组 6 行），
+    /// 底部行跟着卡片走，所以**不再要求跨组固定**。
     #[test]
-    fn hotkey_footer_is_pinned_across_groups() {
+    fn hotkey_footer_follows_card_and_sits_left_right() {
         for s in [1.0f32, 1.25, 1.5, 2.0] {
-            let mut seen: Vec<((i32, i32), (i32, i32))> = Vec::new();
             for g in KeyGroup::ALL {
                 let l = layout_with(Section::Hotkeys, s, g);
                 let mut btn = None;
@@ -184,21 +187,19 @@ mod tests {
                     }
                 }
                 let (btn, hint) = (btn.expect("应有全部恢复默认"), hint.expect("应有提示行"));
-                // 右对齐到内容区右缘、贴底部（两行 + 下边距）
-                assert_eq!(btn.0 + 0, hint.0, "@{s}x 两行应同一左缘（整行行）");
-                assert_eq!(btn.0, (NAV_W as f32 * s) as i32, "@{s}x 底块应占整行宽度");
+                // 提示在左、按钮在右，**同一行**
+                assert_eq!(btn.0, hint.0, "@{s}x {g:?} 两行应同一左缘（整行行）");
+                assert_eq!(btn.1, hint.1, "@{s}x {g:?} 提示与按钮应同一行（左右分布）");
                 let row_h = (ROW_H as f32 * s) as i32;
-                assert_eq!(hint.1, btn.1 + row_h, "@{s}x 提示行应在按钮下方一行");
                 let bottom = hint.1 + row_h;
-                assert!(bottom <= (H as f32 * s) as i32, "@{s}x 底块超出面板：{bottom}");
-                assert!(
-                    bottom >= (H as f32 * s) as i32 - (PAD as f32 * s) as i32 - 2,
-                    "@{s}x 底块应贴底而不是跟着内容走：{bottom}"
+                assert!(bottom <= (H as f32 * s) as i32, "@{s}x {g:?} 底块超出面板：{bottom}");
+                // 紧跟在卡片下方：footer 顶 = 卡片底 + 8
+                let card = l.cards.first().expect("键帽卡片");
+                assert_eq!(
+                    hint.1,
+                    card.y + card.h + (8.0 * s) as i32,
+                    "@{s}x {g:?} 底部行应紧跟在卡片下方"
                 );
-                seen.push((btn, hint));
-            }
-            for w in seen.windows(2) {
-                assert_eq!(w[0], w[1], "@{s}x 切组后底块位置变了：{:?} vs {:?}", w[0], w[1]);
             }
         }
     }

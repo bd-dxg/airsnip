@@ -6,6 +6,7 @@
 //! 窗口尺寸固定为横向矩形（宽 > 高），切换分类页不改变窗口大小。
 
 mod buttons;
+mod card_draw;
 mod controls;
 mod copyinfo;
 mod draw;

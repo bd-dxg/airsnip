@@ -264,8 +264,33 @@ pub fn layout_full(section: Section, scale: f32, group: KeyGroup, save_tab: Save
     let fixed_h = (H as f32 * s) as i32;
     Layout {
         segment_bars: super::segment::segment_bars(&items),
+        cards: cards_of(section, &items, s),
         items,
         height: fixed_h.max(max_content).max(nav_h),
         tab_bar,
     }
+}
+
+/// 当前页的内容卡片范围（UI 重设计）。
+///
+/// 目前只有快捷键页有（键帽区一张白卡片）；其它页先返回空，
+/// 后续按设计稿逐页添加。
+fn cards_of(section: Section, items: &[Item], s: f32) -> Vec<SelRect> {
+    if section != Section::Hotkeys {
+        return Vec::new();
+    }
+    let nav_w = (NAV_W as f32 * s) as i32;
+    let pad = (PAD as f32 * s) as i32;
+    let w = (W as f32 * s) as i32;
+    let row_h = (KEY_ROW_H as f32 * s) as i32;
+    // 卡片高度按**本组实际排数**算：设计稿里卡片高度随各组行数变
+    // （截图组 2 行、工具组 6 行），不再取最高组。
+    let key_rows = items
+        .iter()
+        .filter(|it| matches!(it, Item::Row(r) if r.kind == RowKind::KeyCap))
+        .count();
+    let lines = super::card::keycap_lines(key_rows);
+    super::card::keycap_card(items, s, nav_w + pad, w - pad - (nav_w + pad), lines, row_h)
+        .into_iter()
+        .collect()
 }

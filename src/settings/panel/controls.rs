@@ -6,6 +6,7 @@
 use crate::i18n::SettingsKey as K;
 use crate::settings::{ToolbarGroup, ToolbarSlot};
 
+mod card;
 #[cfg(test)]
 mod controls_tests;
 mod grid;

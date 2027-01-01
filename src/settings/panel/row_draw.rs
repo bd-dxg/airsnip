@@ -28,10 +28,13 @@ pub(super) fn draw_row(pixmap: &mut Pixmap, panel: &Panel, row: &Row, idx: usize
     let size = 16.0 * s;
     let lx = row.rect.x as f32 + row.label_pad as f32;
     // 支持项目块与组头的标签由各自的绘制函数负责，此处不重复绘制
+    // `Widenote`（快捷键页的提示行）：`draw_readonly` 会把它按设计稿左对齐画完整长文案，
+    // 这里再画一次 `row.label`（两个字「提示」）就会与它重叠
     if !matches!(
         row.kind,
         RowKind::Qr | RowKind::Group | RowKind::GroupTitle | RowKind::Segments
-    ) {
+    ) && row.id != RowId::Widenote
+    {
         // 快捷键单元格（ADR 0041）：标签左、键帽右并排，垂直居中
         let ly = row.rect.y as f32 + (row.rect.h as f32 - size * 1.2) / 2.0;
         // 开关行文案跟状态走（ADR 0036）：关闭态写默认行为，开启态写被打开的那个行为，
