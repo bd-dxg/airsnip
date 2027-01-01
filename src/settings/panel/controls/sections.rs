@@ -203,6 +203,7 @@ mod tests {
     use super::*;
     use crate::i18n::Lang;
     use crate::render::text::{self, FontSpec};
+    use crate::settings::panel::controls::CONTROL_W;
     use std::sync::Arc;
 
     fn label_spec(lang: Lang, s: f32) -> FontSpec {
@@ -217,7 +218,7 @@ mod tests {
         let w = (W as f32 * s) as i32;
         let nav_w = (NAV_W as f32 * s) as i32;
         let pad = (PAD as f32 * s) as i32;
-        (w - pad - (260.0 * s) as i32) as f32 - (nav_w + pad) as f32
+        (w - pad - (CONTROL_W as f32 * s) as i32) as f32 - (nav_w + pad) as f32
     }
 
     /// 四门语言 × 四档缩放：与右侧控件区并排显示的行标签都不得溢到控件区。

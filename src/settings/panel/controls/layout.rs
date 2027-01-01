@@ -6,9 +6,17 @@
 use crate::overlay::geometry::SelRect;
 
 use super::{
-    CELLPAD, CLEAR_BTN, CLEAR_GAP, CONTENT_HEADER_H, H, HOVER_PAD, INPUT_H, Item, KEY_ROW_H, KEYCAP_H, KEYCAP_W,
-    KeyGroup, Layout, NAV_H, NAV_W, PAD, ROW_H, Row, RowId, RowKind, SaveTab, Section, TOGGLE_W, W, sections,
+    CELLPAD, CLEAR_BTN, CLEAR_GAP, CONTENT_HEADER_H, CONTROL_W, H, HOVER_PAD, INPUT_H, Item, KEY_ROW_H, KEYCAP_H,
+    KEYCAP_W, KeyGroup, Layout, NAV_H, NAV_W, PAD, ROW_H, Row, RowId, RowKind, SaveTab, Section, TOGGLE_W, W, sections,
 };
+
+/// 内容区可用横向范围（已扣导航栏与左右边距）：`(left, width)`。
+pub(super) fn content_span(s: f32) -> (i32, i32) {
+    let w = (W as f32 * s) as i32;
+    let left = (NAV_W as f32 * s) as i32 + (PAD as f32 * s) as i32;
+    let width = w - left - (PAD as f32 * s) as i32;
+    (left, width)
+}
 
 /// 内容区 [left, right] 外扩 `HOVER_PAD` 得到悬停高亮矩形（四周留出内边距）。
 fn hover_rect(left: i32, right: i32, y: i32, h: i32, s: f32) -> SelRect {
@@ -28,7 +36,7 @@ pub(super) fn mk_row(id: RowId, kind: RowKind, label: &'static str, y: i32, s: f
     let w = (W as f32 * s) as i32;
     let nav_w = (NAV_W as f32 * s) as i32;
     let pad = (PAD as f32 * s) as i32;
-    let cw = (260.0 * s) as i32;
+    let cw = (CONTROL_W as f32 * s) as i32;
     let btn = (CLEAR_BTN as f32 * s) as i32;
     Row {
         id,
@@ -152,7 +160,7 @@ fn cell_label_w(label: &'static str, s: f32) -> i32 {
     w
 }
 
-/// 多列单元格（工具栏页开关 / 通用页开关 / 外观页单选，issue #325）：标签在左、控件紧跟
+/// 多列单元格（工具栏页开关，issue #325）：标签在左、控件紧跟
 /// 标签右侧（`CELL_GAP`），整格可点。控件不贴格子右缘：加宽后格子变宽，贴右缘会让开关
 /// 离右邻标签更近、分不清归属（issue #325 反馈）。`kind` 决定控件画什么（`Toggle` / `Radio`），
 /// 几何同一套。`alt` 是动态文案的另一态：定位取两态较长者，避免开态文字更长时压到控件。
@@ -262,35 +270,13 @@ pub fn layout_full(section: Section, scale: f32, group: KeyGroup, save_tab: Save
 
     let nav_h = (NAV_H as f32 * s) as i32 * Section::ALL.len() as i32;
     let fixed_h = (H as f32 * s) as i32;
+    let (cards, dividers) = super::card::cards_of(section, &items, s);
     Layout {
         segment_bars: super::segment::segment_bars(&items),
-        cards: cards_of(section, &items, s),
+        cards,
+        dividers,
         items,
         height: fixed_h.max(max_content).max(nav_h),
         tab_bar,
     }
-}
-
-/// 当前页的内容卡片范围（UI 重设计）。
-///
-/// 目前只有快捷键页有（键帽区一张白卡片）；其它页先返回空，
-/// 后续按设计稿逐页添加。
-fn cards_of(section: Section, items: &[Item], s: f32) -> Vec<SelRect> {
-    if section != Section::Hotkeys {
-        return Vec::new();
-    }
-    let nav_w = (NAV_W as f32 * s) as i32;
-    let pad = (PAD as f32 * s) as i32;
-    let w = (W as f32 * s) as i32;
-    let row_h = (KEY_ROW_H as f32 * s) as i32;
-    // 卡片高度按**本组实际排数**算：设计稿里卡片高度随各组行数变
-    // （截图组 2 行、工具组 6 行），不再取最高组。
-    let key_rows = items
-        .iter()
-        .filter(|it| matches!(it, Item::Row(r) if r.kind == RowKind::KeyCap))
-        .count();
-    let lines = super::card::keycap_lines(key_rows);
-    super::card::keycap_card(items, s, nav_w + pad, w - pad - (nav_w + pad), lines, row_h)
-        .into_iter()
-        .collect()
 }

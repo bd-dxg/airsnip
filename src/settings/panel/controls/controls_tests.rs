@@ -74,6 +74,10 @@ mod tests {
             let mut avail = 0i32;
             for item in &l.items {
                 let Item::Row(r) = item else { continue };
+                // 分组小标题是纯展示行（无控件区），不参与「标签不压控件」检查
+                if r.kind == RowKind::GroupTitle {
+                    continue;
+                }
                 let (lw, _) = crate::render::text::measure(r.label, &spec);
                 let w = r.control.x - (r.rect.x + r.label_pad);
                 assert!(lw <= w as f32, "@{scale}x「{}」宽 {lw}px，超过标签区 {w}px", r.label);

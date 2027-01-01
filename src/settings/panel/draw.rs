@@ -32,6 +32,12 @@ pub(super) fn render(pixmap: &mut Pixmap, panel: &Panel, layout: &Layout) {
     for card in &layout.cards {
         super::card_draw::draw_card(pixmap, panel, *card);
     }
+    // 卡片内行间分隔线（通用页）：与 cards 同源，画在行之前（行本身无背景，除悬停外不会盖住它）
+    for line in &layout.dividers {
+        if let Some(rect) = Rect::from_xywh(line.x as f32, line.y as f32, line.w as f32, line.h as f32) {
+            pixmap.fill_rect(rect, &paint_of(p.divider), Transform::identity(), None);
+        }
+    }
     // 分段控件（UI 重设计：界面缩放）的整排容器必须先于各段绘制，
     // 否则不透明的底会把选中段的胶囊盖掉（同 `tab_bar` 的坑）。
     // 外框在布局阶段已算好（`Layout::segment_bars`），这里直接画。

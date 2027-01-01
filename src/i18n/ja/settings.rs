@@ -18,6 +18,8 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         NavAppearance => "外観",
         NavAbout => "アプリ情報",
 
+        GeneralStartupGroup => "起動と操作",
+        GeneralCaptureGroup => "撮影時の動作",
         GeneralAutostart => "Windows と一緒に起動",
         GeneralConfirmCancel => "Esc / 右クリックを 2 回で終了",
         GeneralLanguage => "言語",

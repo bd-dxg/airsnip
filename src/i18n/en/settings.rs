@@ -19,6 +19,8 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         NavAppearance => "Appearance",
         NavAbout => "About",
 
+        GeneralStartupGroup => "Startup & controls",
+        GeneralCaptureGroup => "Capture behavior",
         GeneralAutostart => "Start with Windows",
         GeneralConfirmCancel => "Press Esc / right-click twice to exit",
         GeneralLanguage => "Language",

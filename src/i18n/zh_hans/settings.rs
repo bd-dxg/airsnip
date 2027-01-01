@@ -18,6 +18,8 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         NavAppearance => "外观",
         NavAbout => "关于",
 
+        GeneralStartupGroup => "启动与操作",
+        GeneralCaptureGroup => "截图行为",
         GeneralAutostart => "开机自启",
         GeneralConfirmCancel => "连按两次 Esc / 右键退出",
         GeneralLanguage => "语言",

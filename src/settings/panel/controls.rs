@@ -6,18 +6,18 @@
 use crate::i18n::SettingsKey as K;
 use crate::settings::{ToolbarGroup, ToolbarSlot};
 
+mod appearance_page;
 mod card;
 #[cfg(test)]
 mod controls_tests;
-mod grid;
-mod grid_pages;
 #[cfg(test)]
-mod grid_tests;
+mod general_tests;
 #[cfg(test)]
 mod hotkey_tests;
 mod keyrows;
 mod keys;
 mod layout;
+mod list_page;
 mod rows;
 mod scale;
 #[cfg(test)]
@@ -26,11 +26,11 @@ mod sections;
 mod segment;
 mod tabs;
 mod toolbar_layout;
-use grid::*;
-use grid_pages::*;
+use appearance_page::*;
 pub use keyrows::*;
 pub use keys::*;
 pub use layout::*;
+use list_page::*;
 pub use rows::*;
 pub use scale::*;
 pub use tabs::*;
@@ -54,6 +54,17 @@ pub const NAV_H: i32 = 44;
 pub const CONTENT_HEADER_H: i32 = 40;
 /// 内容行高度。
 pub const ROW_H: i32 = 46;
+/// 整行右侧控件区的宽度（标准行与单列卡片行共用）；标签区不越过它。
+pub const CONTROL_W: i32 = 260;
+/// 单列卡片页（通用页，UI 重设计）的行高：设计稿是 38，比多列网格的 `ROW_H` 矮，
+/// 两组卡片 + 底部卡片才装得进固定的 552 窗口高。
+pub const LIST_ROW_H: i32 = 38;
+/// 单列卡片页的水平内边距：卡片内标签左、控件右到卡片边缘的留白（设计稿约 15～16）。
+pub const LIST_PAD: i32 = 16;
+/// 单列卡片页的分组间距：卡片底到下一分组标题顶。
+pub const LIST_GROUP_GAP: i32 = 12;
+/// 单列卡片页的卡片间距：同组卡片底到下一张卡片顶（如截图行为卡片与底部日志卡片）。
+pub const LIST_CARD_GAP: i32 = 10;
 /// 两列排布时的列间距（快捷键页与「工具栏」页，见 `layout`）。
 pub const GRID_GAP: i32 = 8;
 /// 单元格内容的水平内边距（多列排布：单元格比整行窄，内边距略小）。
@@ -225,6 +236,10 @@ pub enum RowId {
     TitleTheme,
     /// 分组小标题·界面缩放（外观页，UI 重设计）：纯展示，不参与命中。
     TitleScale,
+    /// 分组小标题·启动与操作（通用页，UI 重设计）：纯展示，不参与命中。
+    TitleGeneralStartup,
+    /// 分组小标题·截图行为（通用页，UI 重设计）：纯展示，不参与命中。
+    TitleGeneralCapture,
     // 旧版只有一个「整条路径模板」输入框（`QuickTemplate`），ADR 0041 改成目录 + 文件名。
     /// 关于（版本与许可）。
     About,
