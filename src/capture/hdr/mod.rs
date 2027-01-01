@@ -9,6 +9,7 @@
 
 mod frame;
 mod output;
+mod rotate;
 mod session;
 
 pub use frame::GrabError;

@@ -11,6 +11,7 @@ use windows::Win32::Graphics::Direct3D::{
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
 };
+use windows::Win32::Graphics::Dxgi::Common::DXGI_MODE_ROTATION;
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput6};
 use windows::core::Interface;
 
@@ -24,6 +25,8 @@ pub struct HdrOutput {
     /// 桌面矩形（物理像素，虚拟桌面坐标）。
     pub rect: windows::Win32::Foundation::RECT,
     pub color: DisplayColorState,
+    /// 输出相对面板的旋转（DDA 返回的帧始终未旋转，需按此转回桌面方向）。
+    pub rotation: DXGI_MODE_ROTATION,
 }
 
 impl HdrOutput {
@@ -36,6 +39,7 @@ impl HdrOutput {
             context,
             rect: out.rect,
             color: out.color,
+            rotation: out.rotation,
         })
     }
 }
@@ -48,6 +52,8 @@ pub struct AttachedOutput {
     /// 桌面矩形（物理像素，虚拟桌面坐标）。
     pub rect: windows::Win32::Foundation::RECT,
     pub color: DisplayColorState,
+    /// 输出相对面板的旋转（仅 DDA 抓帧需要，BitBlt 帧已是桌面方向）。
+    pub rotation: DXGI_MODE_ROTATION,
 }
 
 /// 单个输出的抓帧结果（RGBA8）。
@@ -61,16 +67,11 @@ pub struct Frame {
 pub fn attached_outputs(states: &[(String, DisplayColorState)]) -> Result<Vec<AttachedOutput>, String> {
     let mut found = Vec::new();
     visit_attached_outputs(states, |output6, desc, color| {
-        let rect = unsafe {
-            output6
-                .GetDesc1()
-                .map(|d| d.DesktopCoordinates)
-                .unwrap_or(desc.DesktopCoordinates)
-        };
         found.push(AttachedOutput {
             output: output6.clone(),
-            rect,
+            rect: desc.DesktopCoordinates,
             color,
+            rotation: desc.Rotation,
         });
         Ok(true)
     })?;
@@ -112,6 +113,7 @@ pub fn hdr_output_intersecting(
             context,
             rect: r,
             color,
+            rotation: desc.Rotation,
         });
         Ok(false) // 命中即停
     });

@@ -27,6 +27,7 @@ use windows::core::Interface;
 
 use super::super::tonemap::{bgra_to_rgba, tonemap};
 use super::output::{Frame, HdrOutput};
+use super::rotate::rotate_rgba;
 
 /// `AcquireNextFrame` 等待新帧的超时（毫秒）。静态桌面下靠多次重试凑满一帧。
 const ACQUIRE_TIMEOUT_MS: u32 = 300;
@@ -175,11 +176,16 @@ pub fn acquire(out: &HdrOutput, dup: &IDXGIOutputDuplication, need_frame: bool) 
             eprintln!("[airsnip] HDR 抓帧总耗时 {:?}", t_all.elapsed());
         }
 
-        Ok(Some(Frame {
-            width: w,
-            height: h,
-            rgba,
-        }))
+        // 在返回前统一转正：单次抓帧与长截图区域会话（HdrRegionSession）都覆盖，
+        // 区域偏移 out.rect.left/top 与旋转后的桌面方向一致。
+        Ok(Some(rotate_rgba(
+            Frame {
+                width: w,
+                height: h,
+                rgba,
+            },
+            out.rotation,
+        )))
     }
 }
 
