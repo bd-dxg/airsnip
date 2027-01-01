@@ -54,7 +54,7 @@ pub(super) fn create_window(hinstance: HINSTANCE, panel: &mut Panel) -> Result<H
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             style: CS_HREDRAW | CS_VREDRAW,
-            lpfnWndProc: Some(super::wndproc),
+            lpfnWndProc: Some(super::wndproc::wndproc),
             hInstance: hinstance,
             hIcon: icon,
             hIconSm: icon_sm,

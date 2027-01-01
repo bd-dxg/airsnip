@@ -12,7 +12,7 @@ use crate::settings::ThemeSetting;
 
 use super::Panel;
 use super::controls::{Row, RowId};
-use super::draw::draw_right_text;
+use super::row_draw::draw_right_text;
 
 /// 某个开关行当前是否为「开」。返回 `None` 表示该行不是开关。
 ///

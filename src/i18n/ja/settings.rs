@@ -149,6 +149,7 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         VarTimestamp => "Unix ミリ秒（同じ秒に複数保存しても重複しない）",
         VarEnv => "環境変数（例：%USERPROFILE%、%TEMP%）",
 
+        ThemeGroupTitle => "テーマ",
         ThemeFollowSystem => "システムに従う",
         ThemeLight => "ライト",
         ThemeDark => "ダーク",
@@ -157,6 +158,12 @@ pub(in crate::i18n) fn settings(k: SettingsKey) -> &'static str {
         Scale125 => "表示倍率·125%",
         Scale150 => "表示倍率·150%",
         Scale175 => "表示倍率·175%",
+        ScaleGroupTitle => "表示倍率",
+        Scale100Short => "100%",
+        Scale125Short => "125%",
+        Scale150Short => "150%",
+        Scale175Short => "175%",
+        Scale200Short => "200%",
         Scale200 => "表示倍率·200%",
         ScaleAutoValue => "自動",
 

@@ -263,6 +263,7 @@ pub fn layout_full(section: Section, scale: f32, group: KeyGroup, save_tab: Save
     let nav_h = (NAV_H as f32 * s) as i32 * Section::ALL.len() as i32;
     let fixed_h = (H as f32 * s) as i32;
     Layout {
+        segment_bars: super::segment::segment_bars(&items),
         items,
         height: fixed_h.max(max_content).max(nav_h),
         tab_bar,
